@@ -60,6 +60,7 @@ enum FontRamp {
 }
 
 struct PopoverView: View {
+    var onHeightChange: ((CGFloat) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
     @State private var showSettings = false
     @State private var hoveringMenu = false
@@ -79,7 +80,8 @@ struct PopoverView: View {
         }
         .padding(12)
         .frame(width: 320, alignment: .leading)
-        .background(Palette.ground)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.ground))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
         .overlay(alignment: .topTrailing) {
             if showSettings {
                 ZStack(alignment: .topTrailing) {
@@ -93,6 +95,12 @@ struct PopoverView: View {
             }
         }
         .onExitCommand { showSettings = false }
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: PopoverHeightKey.self, value: proxy.size.height)
+        })
+        .onPreferenceChange(PopoverHeightKey.self) { height in
+            onHeightChange?(height)
+        }
     }
 
     private var settingsMenu: some View {
@@ -304,6 +312,8 @@ struct PopoverView: View {
                 .frame(height: 30)
             nodeTile(speakerNodeSymbol)
         }
+        .padding(.leading, 9)
+        .padding(.trailing, 6)
     }
 
     private var sourceNodeSymbol: String {
@@ -589,6 +599,13 @@ struct LiftRouteView: View {
             context.stroke(crease, with: .color(Palette.ground), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
         }
         .accessibilityHidden(true)
+    }
+}
+
+private struct PopoverHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 

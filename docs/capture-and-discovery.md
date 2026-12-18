@@ -6,7 +6,7 @@ Airlift's menu bar popover picks an audio device, picks an AirPlay 2 speaker fou
 
 - `./build.sh` compiles `src/` into `Airlift.app` and signs it with the first Apple Development or Developer ID identity it finds.
 - `Airlift.app/Contents/MacOS/Airlift --record out.wav --source "MacBook Pro Microphone" --seconds 10` resolves the named device, or the first input device when `--source` is absent, and writes 16-bit PCM WAV at the device input rate and channel count. The built-in microphone records as 1 ch at 48000 Hz. The command asks for Microphone permission when needed.
-- `open Airlift.app` starts the menu bar app. Its header menu holds Mute default output and Quit. Quit terminates the app after capture stops and the WAV closes.
+- `open Airlift.app` starts the menu bar app and opens its popover. Its header menu holds Mute default output and Quit. Quit terminates the app after capture stops and the WAV closes.
 - The Source list comes from `kAudioHardwarePropertyDevices`, the same devices Audio MIDI Setup shows. Input-capable devices sort first and the first one is selected by default. The Speaker list comes from an `_airplay._tcp` NWBrowser. Rows survive only when the TXT features bits mark AirPlay 2.
 - Mute default output starts on. It mutes the Mac's default output while lifting and restores the previous mute state on stop, toggle off, or failure.
 - Start lifting opens a save panel, asks for Microphone permission, and starts the device input and WAV recording. Stop lifting stops the input, closes the file, and reports a write failure instead of claiming success.

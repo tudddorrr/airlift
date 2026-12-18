@@ -81,7 +81,7 @@ Header and settings.
 
 Lifting bar.
 
-- The lifting bar sits directly on the popover with no card, background, padding or caption. It holds two 24 px icon tiles around a waveform arc 30 px high.
+- The lifting bar sits directly on the popover with no card, background, padding or caption. It holds two 24 px icon tiles around a waveform arc 30 px high. A 9 px leading inset and 6 px trailing inset center its icons on the row icon column and selection dot column.
 - The travelled waveform behind the plane and the plane use `--color-accent`. The untravelled path ahead uses `--color-accent-light` with a thinner 1.6 px stroke against 2 px behind.
 - The plane sits 60 percent along the route and faces the smooth arc tangent. Wave amplitude follows live capture level.
 

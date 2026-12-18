@@ -10,7 +10,8 @@ A native macOS menu bar app that captures audio from an Audio MIDI Setup input d
 
 ## Layout
 
-- `src/main.swift` dispatches `--record` and `--help` to `RecordCLI.runRecordCLI`, otherwise starts `AirliftApp`.
+- `src/main.swift` dispatches `--record` and `--help` to `RecordCLI.runRecordCLI`, otherwise starts `NSApplication` with `AppDelegate`.
+- `src/AirliftApp.swift` owns the app delegate, status item, popover, and the launch-open behavior.
 - `src/AppModel.swift` owns UI state, permission checks, capture lifecycle, and output mute.
 - `src/DeviceCapture.swift` opens a Core Audio input device IOProc. `src/AudioSources.swift` lists devices from `kAudioHardwarePropertyDevices`.
 - `src/WAVRecorder.swift` writes 16-bit PCM WAV at the device rate and channel count. `src/RecordCLI.swift` drives the CLI.
