@@ -11,8 +11,8 @@ Airlift's menu bar popover picks an audio device, picks an AirPlay 2 speaker fou
 - Mute default output starts on. It mutes the Mac's default output while lifting and restores the previous mute state on stop, toggle off, or failure.
 - Start lifting opens a save panel, asks for Microphone permission, and starts the device input and WAV recording. Stop lifting stops the input, closes the file, and reports a write failure instead of claiming success.
 - Picking a different source while lifting rebuilds the input capture and keeps the same recording file running.
-- The first capture asks macOS for Microphone permission. Denial enters the Missing permissions state. Its button opens the Microphone pane and returns to Idle.
-- A blocked Local Network browser enters the Local Network state under Speaker. Returning to the app restarts discovery.
+- Opening the popover asks macOS for Microphone permission when it is undecided. A denial, or a permission already denied in System Settings, adds the Microphone row to the Missing permissions card. Its button opens the Microphone pane. Reopening the popover after granting returns to Idle.
+- A blocked Local Network browser adds the Local Network row to the Missing permissions card. Its button opens the Local Network pane. Returning to the app restarts discovery.
 - `./tests/check.sh` builds the app, runs the feature-bit checks, records 3 seconds from the default input device, and checks the WAV with `afinfo`.
 
 ## Rules

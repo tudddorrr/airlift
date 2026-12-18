@@ -23,12 +23,14 @@ final class PopoverPanel: NSPanel {
 }
 
 final class StatusBarController: NSObject {
+    private let model: AppModel
     private let statusItem: NSStatusItem
     private let panel: PopoverPanel
     private var contentHeight: CGFloat = 400
     private var resignObserver: NSObjectProtocol?
 
     init(model: AppModel) {
+        self.model = model
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         panel = PopoverPanel(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
@@ -113,6 +115,7 @@ final class StatusBarController: NSObject {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         clearFocus()
+        model.refreshPermissionState()
     }
 
     private func heightChanged(_ height: CGFloat) {

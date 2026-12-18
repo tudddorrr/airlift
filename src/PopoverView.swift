@@ -41,10 +41,14 @@ enum Palette {
     static let accent = Color(hex: 0xB83D7A)
     static let accentBright = Color(hex: 0xBF4A85)
     static let accentLight = Color(hex: 0xCF77A3)
-    static let accentSoft = Color.adaptive(light: 0xFDF2F9, dark: 0x3A1D2C)
+    static let accentSoft = Color.adaptive(light: 0xFAEBF4, dark: 0x3A1D2C)
     static let accentText = Color.adaptive(light: 0xB83D7A, dark: 0xE58BB0)
     static let onAccent = Color.white
     static let controlLine = Color.adaptive(light: 0x807B73, dark: 0x8D867D)
+    static let secondaryGround = Color(hex: 0xFFFFFF)
+    static let secondaryHover = Color(hex: 0xF5F4F1)
+    static let secondaryInk = Color(hex: 0x161514)
+    static let secondaryLine = Color(hex: 0xE4E1DB)
 }
 
 enum FontRamp {
@@ -90,7 +94,7 @@ struct PopoverView: View {
                         .onTapGesture { showSettings = false }
                     settingsMenu
                         .padding(.top, 40)
-                        .padding(.trailing, 18)
+                        .padding(.trailing, 20)
                 }
             }
         }
@@ -105,7 +109,7 @@ struct PopoverView: View {
 
     private var settingsMenu: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text("Mute default output")
                     .font(FontRamp.body())
                     .foregroundColor(Palette.ink)
@@ -122,7 +126,7 @@ struct PopoverView: View {
                 .accessibilityLabel("Mute default output")
             }
             .padding(.horizontal, 8)
-            .frame(height: 30)
+            .frame(height: 32)
 
             Rectangle()
                 .fill(Palette.line)
@@ -139,7 +143,7 @@ struct PopoverView: View {
         .frame(width: 220)
         .background(RoundedRectangle(cornerRadius: 8).fill(Palette.ground))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.25), radius: 13, x: 0, y: 5)
+        .shadow(color: Color.black.opacity(0.25), radius: 12, x: 0, y: 4)
     }
 
     private var header: some View {
@@ -170,15 +174,15 @@ struct PopoverView: View {
             .accessibilityLabel("More")
             .help("Settings and Quit")
         }
-        .frame(minHeight: 26)
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
-        .padding(.bottom, 10)
+        .frame(minHeight: 24)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.bottom, 12)
     }
 
     private var sourceList: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 ForEach(model.sources) { source in
                     PickerRow(
                         title: source.name,
@@ -190,7 +194,7 @@ struct PopoverView: View {
                 }
             }
         }
-        .frame(height: listHeight(count: model.sources.count, rowHeight: 38))
+        .frame(height: listHeight(count: model.sources.count, rowHeight: 40))
     }
 
     private func transportCode(_ text: String) -> UInt32 {
@@ -241,29 +245,18 @@ struct PopoverView: View {
 
     @ViewBuilder
     private var speakerSection: some View {
-        if model.localNetworkBlocked {
-            VStack(alignment: .leading, spacing: 6) {
-                errorStrip(title: "Local Network access needed", caption: "Allow Airlift local network access in System Settings to find AirPlay speakers.")
-                Button("Open System Settings") {
-                    model.openLocalNetworkSettings()
-                }
-                .buttonStyle(.plain)
-                .font(FontRamp.caption(.medium))
-                .foregroundColor(Palette.accentText)
-                .padding(.horizontal, 10)
-            }
-        } else if model.speakers.isEmpty {
+        if model.speakers.isEmpty {
             Text(model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network." : "Looking for speakers…")
                 .font(FontRamp.body())
                 .foregroundColor(Palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .padding(.top, 2)
-                .padding(.bottom, 6)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
+                VStack(spacing: 4) {
                     ForEach(model.speakers) { speaker in
                         PickerRow(
                             title: speaker.name,
@@ -275,45 +268,87 @@ struct PopoverView: View {
                     }
                 }
             }
-            .frame(height: listHeight(count: model.speakers.count, rowHeight: 38))
+            .frame(height: listHeight(count: model.speakers.count, rowHeight: 40))
         }
     }
 
     @ViewBuilder
     private var statusSection: some View {
-        switch model.state {
-        case .lifting:
-            liveStrip
-            primaryButton(title: "Stop lifting", enabled: true, topPadding: 12) {
-                model.stopLifting()
-            }
-        case .permissionDenied:
-            warningStrip("Allow Airlift to capture audio in System Settings")
-            primaryButton(title: "Open System Settings", enabled: true, topPadding: 12) {
-                model.openSystemSettings()
-            }
-        case .failed(let message):
-            errorStrip(title: "Can't capture audio", caption: message)
-            primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 12) {
-                model.beginLifting()
-            }
-        case .idle:
-            primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 0) {
-                model.beginLifting()
+        if model.permissionsMissing {
+            permissionsCard
+        } else {
+            switch model.state {
+            case .lifting:
+                liveStrip
+                primaryButton(title: "Stop lifting", enabled: true, topPadding: 12) {
+                    model.stopLifting()
+                }
+            case .permissionDenied:
+                permissionsCard
+            case .failed(let message):
+                errorStrip(title: "Can't capture audio", caption: message)
+                primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 12) {
+                    model.beginLifting()
+                }
+            case .idle:
+                primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 0) {
+                    model.beginLifting()
+                }
             }
         }
     }
 
+    private var permissionsCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(FontRamp.body(.semibold))
+                    .foregroundColor(Palette.accentText)
+                Text("Missing permissions")
+                    .font(FontRamp.body(.semibold))
+                    .foregroundColor(Palette.accentText)
+            }
+            if model.microphonePermissionMissing {
+                permissionRow(
+                    description: "Airlift needs microphone access to capture audio.",
+                    buttonTitle: "Open Microphone Settings",
+                    action: { model.openSystemSettings() }
+                )
+            }
+            if model.localNetworkBlocked {
+                permissionRow(
+                    description: "Airlift needs local network access to find speakers.",
+                    buttonTitle: "Open Local Network Settings",
+                    action: { model.openLocalNetworkSettings() }
+                )
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 16)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.accentSoft))
+    }
+
+    private func permissionRow(description: String, buttonTitle: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(description)
+                .font(FontRamp.caption())
+                .foregroundColor(Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            SecondaryButton(title: buttonTitle, action: action)
+        }
+    }
+
     private var liveStrip: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             nodeTile(sourceNodeSymbol)
             LiftRouteView(energy: model.level)
                 .frame(maxWidth: .infinity)
-                .frame(height: 30)
+                .frame(height: 32)
             nodeTile(speakerNodeSymbol)
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 6)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
     }
 
     private var sourceNodeSymbol: String {
@@ -333,29 +368,14 @@ struct PopoverView: View {
             RoundedRectangle(cornerRadius: 6).fill(Palette.ground)
             RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line, lineWidth: 1)
             Image(systemName: symbol)
-                .font(FontRamp.caption(.medium))
+                .font(FontRamp.body(.medium))
                 .foregroundColor(Palette.icon)
         }
         .frame(width: 24, height: 24)
     }
 
-    private func warningStrip(_ message: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(FontRamp.body(.semibold))
-                .foregroundColor(Palette.accentText)
-            Text(message)
-                .font(FontRamp.caption())
-                .foregroundColor(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.accentSoft))
-    }
-
     private func errorStrip(title: String, caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(FontRamp.body(.medium))
                 .foregroundColor(Palette.accentText)
@@ -365,7 +385,7 @@ struct PopoverView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(12)
         .background(RoundedRectangle(cornerRadius: 6).fill(Palette.accentSoft))
     }
 
@@ -379,14 +399,14 @@ struct PopoverView: View {
             .font(FontRamp.caption(.semibold))
             .kerning(0.2)
             .foregroundColor(Palette.inkMuted)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.bottom, 8)
     }
 
     private func listHeight(count: Int, rowHeight: CGFloat) -> CGFloat {
         let rows = min(count, 5)
         guard rows > 0 else { return 0 }
-        return CGFloat(rows) * rowHeight + CGFloat(rows - 1) * 2
+        return CGFloat(rows) * rowHeight + CGFloat(rows - 1) * 4
     }
 }
 
@@ -402,7 +422,7 @@ struct MenuActionButton: View {
                 .font(FontRamp.body(.medium))
                 .foregroundColor(Palette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 30)
+                .frame(height: 32)
                 .padding(.horizontal, 8)
                 .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Palette.surface : Color.clear))
                 .contentShape(Rectangle())
@@ -423,9 +443,9 @@ struct PickerRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 iconTile
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 4) {
                     MarqueeText(
                         text: title,
                         font: FontRamp.body(.medium),
@@ -443,8 +463,8 @@ struct PickerRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 SelectionDot(selected: selected)
             }
-            .padding(.horizontal, 10)
-            .frame(height: meta.isEmpty ? 38 : 49)
+            .padding(.horizontal, 12)
+            .frame(height: meta.isEmpty ? 40 : 52)
             .contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: 6).fill(selected || hovering ? Palette.surface : Color.clear))
         }
@@ -459,10 +479,10 @@ struct PickerRow: View {
             RoundedRectangle(cornerRadius: 5).fill(Palette.ground)
             RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line, lineWidth: 1)
             Image(systemName: icon)
-                .font(FontRamp.caption(.medium))
+                .font(FontRamp.body(.medium))
                 .foregroundColor(Palette.icon)
         }
-        .frame(width: 22, height: 22)
+        .frame(width: 24, height: 24)
     }
 }
 
@@ -494,7 +514,7 @@ struct PrimaryButton: View {
             Text(title)
                 .font(FontRamp.body(.semibold))
                 .foregroundColor(enabled ? Palette.onAccent : Palette.inkMuted)
-                .frame(maxWidth: .infinity, minHeight: 34)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
                         .fill(enabled
@@ -504,7 +524,7 @@ struct PrimaryButton: View {
                             RoundedRectangle(cornerRadius: 8)
                                 .strokeBorder(Palette.onAccent.opacity(enabled ? 0.18 : 0), lineWidth: 1)
                         )
-                        .shadow(color: Color(hex: 0x161514).opacity(enabled ? 0.14 : 0), radius: 1, x: 0, y: 1)
+                        .shadow(color: Color(hex: 0x161514).opacity(enabled ? 0.14 : 0), radius: 2, x: 0, y: 2)
                 )
                 .contentShape(Rectangle())
         }
@@ -512,6 +532,27 @@ struct PrimaryButton: View {
         .disabled(!enabled)
         .brightness(hovering ? 0.04 : 0)
         .onHover { hovering = $0 && enabled }
+    }
+}
+
+struct SecondaryButton: View {
+    let title: String
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(FontRamp.body(.semibold))
+                .foregroundColor(Palette.secondaryInk)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Palette.secondaryHover : Palette.secondaryGround))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.secondaryLine, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle(enabled: true))
+        .onHover { hovering = $0 }
     }
 }
 

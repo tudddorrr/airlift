@@ -41,6 +41,15 @@ final class AppModel: ObservableObject {
         return false
     }
 
+    var microphonePermissionMissing: Bool {
+        if case .permissionDenied = state { return true }
+        return false
+    }
+
+    var permissionsMissing: Bool {
+        microphonePermissionMissing || (!isLifting && localNetworkBlocked)
+    }
+
     var selectedSource: SourceItem? {
         sources.first { $0.id == selectedSourceID }
     }
@@ -163,7 +172,28 @@ final class AppModel: ObservableObject {
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone") {
             NSWorkspace.shared.open(url)
         }
-        state = .idle
+    }
+
+    func refreshPermissionState() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            if case .permissionDenied = state {
+                state = .idle
+            }
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard let self, !self.isLifting else { return }
+                    self.state = granted ? .idle : .permissionDenied
+                }
+            }
+        case .denied, .restricted:
+            if !isLifting {
+                state = .permissionDenied
+            }
+        @unknown default:
+            break
+        }
     }
 
     func openLocalNetworkSettings() {
