@@ -18,7 +18,6 @@ A native macOS menu bar app that captures audio from an Audio MIDI Setup input d
 - `src/PopoverView.swift` holds the SwiftUI popover, palette, type ramp, and lifting bar.
 - `src/Info.plist` carries the bundle and permission descriptions.
 - `build.sh` lists source files explicitly. Update it when adding or removing a Swift file.
-- `spike/` is the Phase 1 evidence. App code does not depend on it.
 
 ## Rules for changes
 
