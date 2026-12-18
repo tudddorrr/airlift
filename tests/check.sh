@@ -12,6 +12,11 @@ swiftc -O -swift-version 5 src/AirPlayFeatures.swift tests/feature-check.swift -
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+if [ "${SKIP_CAPTURE:-0}" = "1" ]; then
+  echo "capture check skipped"
+  exit 0
+fi
+
 Airlift.app/Contents/MacOS/Airlift --record "$TMP/out.wav" --seconds 3
 
 INFO="$(afinfo "$TMP/out.wav")"

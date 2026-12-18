@@ -5,7 +5,8 @@ A native macOS menu bar app that captures audio from an Audio MIDI Setup input d
 ## Commands
 
 - `./build.sh` builds and signs `Airlift.app` with the first Apple Development or Developer ID identity it finds.
-- `./tests/check.sh` builds the app, runs the AirPlay feature-bit checks, records 3 seconds from the default input device, and checks the WAV with `afinfo`. It needs Microphone permission for the terminal host.
+- `./tests/check.sh` builds the app, runs the AirPlay feature-bit checks, records 3 seconds from the default input device, and checks the WAV with `afinfo`. It needs Microphone permission for the terminal host. Set `SKIP_CAPTURE=1` to skip the recording on machines with no audio input device.
+- `.github/workflows/ci.yml` runs `./tests/check.sh` on macOS with `SKIP_CAPTURE=1` for pushes and pull requests.
 - `open Airlift.app` launches the menu bar app. Quit comes from the header menu.
 
 ## Layout
