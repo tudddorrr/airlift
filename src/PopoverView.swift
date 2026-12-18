@@ -101,6 +101,7 @@ struct PopoverView: View {
                 Text("Mute default output")
                     .font(FontRamp.body())
                     .foregroundColor(Palette.ink)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
                 Toggle("", isOn: Binding(
                     get: { model.muteSource },
@@ -127,7 +128,7 @@ struct PopoverView: View {
             .keyboardShortcut("q", modifiers: .command)
         }
         .padding(4)
-        .frame(width: 196)
+        .frame(width: 220)
         .background(RoundedRectangle(cornerRadius: 8).fill(Palette.ground))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
         .shadow(color: Color.black.opacity(0.25), radius: 13, x: 0, y: 5)
