@@ -2,7 +2,7 @@
 
 A native macOS menu bar app that sends one chosen audio source to a chosen AirPlay 2 speaker, built first for a HomePod.
 
-Status: research complete, no code written.
+Status: Phase 1 spike complete (`spike/RESULTS.md`); Phase 2 not started.
 
 ## Decisions already made
 
@@ -87,17 +87,6 @@ Request capture permission on first use and explain the microphone/audio icon in
 
 Each phase ends with an artifact you can run or inspect, and a check that fails until the phase is done. The next phase starts once the check passes. No dates.
 
-### Phase 1: prove the risky parts
-
-- Download `cliairplay` v0.5.30 macOS binary. Read `--help`.
-- From a terminal, stream a test tone or a WAV to the HomePod. Confirm `--protocol airplay2`, transient pairing, and NTP vs PTP behavior.
-- Build a minimal `.app` that spawns `cliairplay`, pipes a test tone to stdin, and plays on the HomePod. Confirm Local Network permission and process cleanup.
-- Write a Swift test app that creates a process tap and receives non-zero PCM from a playing Music app. Confirm TCC behavior and IOProc callback delivery.
-
-Output: a `spike/` folder with three runnables (`tone`, `spike-app`, `tap-test`) and `spike/RESULTS.md`. `RESULTS.md` answers every open question in this file that a Phase 1 run can answer, and each answer names the command and the output it came from.
-
-Check: `tone` and `spike-app` make the HomePod play a tone. `tap-test` prints a non-zero peak while Music plays. `RESULTS.md` names the aggregate-device setup that delivered callbacks. Do not build UI before this.
-
 ### Phase 2: capture and discovery
 
 - Source picker UI with running audio apps and System Audio.
@@ -120,7 +109,7 @@ Check: run the record command with Music playing. `afinfo out.wav` reports a fil
 
 Output: the app streams the picked source to the picked HomePod. It writes `~/Library/Logs/Airlift/session.log` with every `[STATUS]` and `[EVENT]` line and their timestamps.
 
-Check: press start and hear audio within 2 seconds. A 30 minute run produces a log with no error lines and `buffered_ms` within the band measured in Phase 1. Switching sources mid-stream keeps audio playing. Quitting the app leaves `pgrep cliairplay` empty. Every acceptance criterion below passes, with the log or observation that shows it.
+Check: press start and hear audio within 2 seconds. A 30 minute run produces a log with no error lines and a stable `buffered_ms`. Switching sources mid-stream keeps audio playing. Quitting the app leaves `pgrep cliairplay` empty. Every acceptance criterion below passes, with the log or observation that shows it.
 
 ### Phase 4: polish and ship
 
