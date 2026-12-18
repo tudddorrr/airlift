@@ -3,29 +3,31 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>com.tudor.airlift.spike</string>
+  <string>com.tudor.airlift</string>
   <key>CFBundleExecutable</key>
-  <string>spike-app</string>
+  <string>Airlift</string>
   <key>CFBundleName</key>
-  <string>Airlift Spike</string>
+  <string>Airlift</string>
   <key>CFBundleDisplayName</key>
-  <string>Airlift Spike</string>
+  <string>Airlift</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>0.2.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>2</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.4</string>
+  <key>LSUIElement</key>
+  <true/>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>NSHighResolutionCapable</key>
   <true/>
-  <key>NSAudioCaptureUsageDescription</key>
-  <string>Airlift captures app audio so it can send it to an AirPlay speaker.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Airlift captures audio from your microphone or audio devices so it can record it or send it to an AirPlay speaker.</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Airlift sends audio to AirPlay speakers on your local network.</string>
+  <string>Airlift finds AirPlay speakers on your local network.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_airplay._tcp</string>
