@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.tudor.airlift</string>
+  <key>CFBundleExecutable</key>
+  <string>Airlift</string>
+  <key>CFBundleName</key>
+  <string>Airlift</string>
+  <key>CFBundleDisplayName</key>
+  <string>Airlift</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.2.0</string>
+  <key>CFBundleVersion</key>
+  <string>2</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.4</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Airlift captures audio from your microphone or audio devices so it can record it or send it to an AirPlay speaker.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Airlift finds AirPlay speakers on your local network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_airplay._tcp</string>
+  </array>
+</dict>
+</plist>

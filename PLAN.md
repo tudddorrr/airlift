@@ -2,7 +2,7 @@
 
 A native macOS menu bar app that sends one chosen audio source to a chosen AirPlay 2 speaker, built first for a HomePod.
 
-Status: Phase 1 spike complete (`spike/RESULTS.md`); Phase 2 not started.
+Status: Phase 2 design direction moved to audio devices only (`docs/capture-and-discovery.md`); the app build needs a device-capture rewrite before Phase 3.
 
 ## Decisions already made
 

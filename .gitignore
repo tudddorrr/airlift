@@ -2,3 +2,5 @@ spike/bin/cliairplay
 spike/tone
 spike/tap-test
 spike/spike-app.app/
+Airlift.app/
+.DS_Store
