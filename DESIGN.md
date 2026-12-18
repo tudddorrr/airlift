@@ -56,11 +56,11 @@ SF Pro Display carries the wordmark. SF Pro Text carries the interface. The type
 
 | Role | Size | Weight | Use |
 | --- | --- | --- | --- |
-| Wordmark | 21 px / 20 px | 800 | Lowercase `airlift` in accent. Letters bounce on the baseline by fixed offsets. |
+| Wordmark | 22 px / 20 px | 800 | Lowercase `airlift` in accent. Letters bounce on the baseline by fixed offsets. |
 | Body | 13 px / 18 px | 400, 500, 600 | Rows, buttons, settings menu rows, messages, empty states, error titles |
-| Caption | 11 px / 14 px | 400, 500, 600 | Section headings, row meta, warning and error captions |
+| Caption | 12 px / 14 px | 400, 500, 600 | Section headings, row meta, warning and error captions |
 
-Section headings use 11 px semibold with 0.02em tracking. Quit in the settings menu is 13 px medium, not a caption.
+Section headings use 12 px semibold with 0.02em tracking. Quit in the settings menu is 13 px medium, not a caption.
 
 ## Layout and components
 

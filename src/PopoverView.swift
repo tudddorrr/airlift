@@ -52,14 +52,14 @@ enum Palette {
 }
 
 enum FontRamp {
-    static let title = Font.system(size: 21, weight: .heavy)
+    static let title = Font.system(size: 22, weight: .heavy)
 
     static func body(_ weight: Font.Weight = .regular) -> Font {
         .system(size: 13, weight: weight)
     }
 
     static func caption(_ weight: Font.Weight = .regular) -> Font {
-        .system(size: 11, weight: weight)
+        .system(size: 12, weight: weight)
     }
 }
 
@@ -466,7 +466,7 @@ struct PickerRow: View {
             .padding(.horizontal, 12)
             .frame(height: meta.isEmpty ? 40 : 52)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 6).fill(selected || hovering ? Palette.surface : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 6).fill(selected || hovering ? Palette.accentSoft : Color.clear))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -480,7 +480,7 @@ struct PickerRow: View {
             RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line, lineWidth: 1)
             Image(systemName: icon)
                 .font(FontRamp.body(.medium))
-                .foregroundColor(Palette.icon)
+                .foregroundColor(selected ? Palette.accent : Palette.icon)
         }
         .frame(width: 24, height: 24)
     }
