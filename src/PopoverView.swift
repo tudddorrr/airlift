@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 extension Color {
     init(hex: UInt32) {
@@ -68,6 +69,7 @@ struct PopoverView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showSettings = false
     @State private var hoveringMenu = false
+    @FocusState private var volumeFocused: Bool
 
     private let brandOffsets: [CGFloat] = [1.0, 0.2, 0.8, -0.8, -0.2, -1.6, -1.0]
 
@@ -78,6 +80,9 @@ struct PopoverView: View {
             sourceList
             divider
             sectionLabel("Speaker")
+            if model.showsVolumeControl {
+                volumeRow
+            }
             speakerSection
             divider
             statusSection
@@ -98,7 +103,17 @@ struct PopoverView: View {
                 }
             }
         }
-        .onExitCommand { showSettings = false }
+        .onExitCommand {
+            showSettings = false
+            volumeFocused = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .airliftPopoverDidHide)) { _ in
+            showSettings = false
+            volumeFocused = false
+        }
+        .simultaneousGesture(TapGesture().onEnded {
+            volumeFocused = false
+        })
         .background(GeometryReader { proxy in
             Color.clear.preference(key: PopoverHeightKey.self, value: proxy.size.height)
         })
@@ -278,15 +293,25 @@ struct PopoverView: View {
             permissionsCard
         } else {
             switch model.state {
+            case .connecting:
+                connectingStrip
+                primaryButton(title: "Stop lifting", enabled: true, topPadding: 12) {
+                    model.stopLifting()
+                }
             case .lifting:
                 liveStrip
                 primaryButton(title: "Stop lifting", enabled: true, topPadding: 12) {
                     model.stopLifting()
                 }
+            case .connectionLost:
+                warningStrip(title: "Connection lost", caption: "Reconnect to take the speaker back.")
+                primaryButton(title: "Reconnect", enabled: model.canStart, topPadding: 12) {
+                    model.reconnect()
+                }
             case .permissionDenied:
                 permissionsCard
             case .failed(let message):
-                errorStrip(title: "Can't capture audio", caption: message)
+                warningStrip(title: "Failed to stream audio", caption: message)
                 primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 12) {
                     model.beginLifting()
                 }
@@ -339,10 +364,46 @@ struct PopoverView: View {
         }
     }
 
+    private var volumeRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.wave.1.fill")
+                .font(FontRamp.body(.medium))
+                .foregroundColor(Palette.icon)
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+            VolumeSlider(value: Double(model.speakerVolume), isFocused: $volumeFocused) { value in
+                model.setVolume(Int(value.rounded()))
+            }
+            Image(systemName: "speaker.wave.3.fill")
+                .font(FontRamp.body(.medium))
+                .foregroundColor(Palette.icon)
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+    }
+
     private var liveStrip: some View {
         HStack(spacing: 12) {
             nodeTile(sourceNodeSymbol)
             LiftRouteView(energy: model.level)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+            nodeTile(speakerNodeSymbol)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+    }
+
+    private var connectingStrip: some View {
+        HStack(spacing: 12) {
+            nodeTile(sourceNodeSymbol)
+            Text("Connecting…")
+                .font(FontRamp.body(.medium))
+                .foregroundColor(Palette.inkMuted)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
             nodeTile(speakerNodeSymbol)
@@ -374,11 +435,17 @@ struct PopoverView: View {
         .frame(width: 24, height: 24)
     }
 
-    private func errorStrip(title: String, caption: String) -> some View {
+    private func warningStrip(title: String, caption: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(FontRamp.body(.medium))
-                .foregroundColor(Palette.accentText)
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 16, height: 16)
+                    .foregroundColor(Palette.accentText)
+                Text(title)
+                    .font(FontRamp.body(.semibold))
+                    .foregroundColor(Palette.accentText)
+            }
             Text(caption)
                 .font(FontRamp.caption())
                 .foregroundColor(Palette.ink)
@@ -429,6 +496,72 @@ struct MenuActionButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+struct VolumeSlider: View {
+    let value: Double
+    @FocusState.Binding var isFocused: Bool
+    let onChange: (Double) -> Void
+
+    private static let thumbSize: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let usable = max(1, width - Self.thumbSize)
+            let fraction = max(0, min(1, value / 100))
+            let centerX = Self.thumbSize / 2 + usable * fraction
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Palette.line)
+                    .frame(height: 4)
+                Capsule()
+                    .fill(Palette.accent)
+                    .frame(width: max(0, centerX), height: 4)
+                Circle()
+                    .fill(Palette.onAccent)
+                    .overlay(Circle().strokeBorder(Palette.accent, lineWidth: 1.5))
+                    .frame(width: Self.thumbSize, height: Self.thumbSize)
+                    .shadow(color: Color.black.opacity(0.16), radius: 1, x: 0, y: 1)
+                    .offset(x: centerX - Self.thumbSize / 2)
+            }
+            .frame(width: width, height: 24)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        let x = min(max(gesture.location.x, Self.thumbSize / 2), width - Self.thumbSize / 2)
+                        let next = Double((x - Self.thumbSize / 2) / usable) * 100
+                        onChange(next.rounded())
+                    }
+            )
+        }
+        .frame(height: 24)
+        .focusable()
+        .focused($isFocused)
+        .onMoveCommand { direction in
+            switch direction {
+            case .left, .down: adjust(-5)
+            case .right, .up: adjust(5)
+            @unknown default: break
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Speaker volume")
+        .accessibilityValue("\(Int(value.rounded()))")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: adjust(5)
+            case .decrement: adjust(-5)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func adjust(_ delta: Double) {
+        onChange(min(100, max(0, (value + delta).rounded())))
     }
 }
 

@@ -8,6 +8,19 @@ struct SpeakerDevice: Identifiable, Equatable {
     let txt: [String: String]
 }
 
+extension SpeakerDevice {
+    var txtArgument: String {
+        txt.filter { key, value in
+            !key.isEmpty
+                && !key.contains(where: { $0.isWhitespace })
+                && !value.contains(where: { $0.isWhitespace })
+        }
+        .sorted { $0.key < $1.key }
+        .map { "\($0.key)=\($0.value)" }
+        .joined(separator: " ")
+    }
+}
+
 final class AirPlayBrowser {
     var onUpdate: (([SpeakerDevice], Bool) -> Void)?
     var onNetworkBlocked: ((Bool) -> Void)?
@@ -16,6 +29,7 @@ final class AirPlayBrowser {
     private var settleWork: DispatchWorkItem?
     private var settled = false
     private var latest: [SpeakerDevice] = []
+    private let localServiceName = Host.current().localizedName
 
     func start() {
         stop()
@@ -73,6 +87,11 @@ final class AirPlayBrowser {
                 name = serviceName
             } else {
                 name = txt["name"] ?? "AirPlay speaker"
+            }
+
+            if let localServiceName,
+               name.localizedCaseInsensitiveCompare(localServiceName) == .orderedSame {
+                continue
             }
 
             let id = txt["deviceid"] ?? name

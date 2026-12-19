@@ -50,3 +50,15 @@ final class Flag {
         return value
     }
 }
+
+struct ToggleGate {
+    private var lastAccepted: TimeInterval?
+
+    mutating func shouldAccept(at time: TimeInterval, interval: TimeInterval) -> Bool {
+        if let lastAccepted, time - lastAccepted < interval {
+            return false
+        }
+        lastAccepted = time
+        return true
+    }
+}
