@@ -9,6 +9,12 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp src/Info.plist "$APP/Contents/Info.plist"
 
+if [ ! -x "$ROOT/vendor/cliairplay" ]; then
+  "$ROOT/scripts/fetch-engine.sh"
+fi
+cp vendor/cliairplay "$APP/Contents/Resources/cliairplay"
+chmod +x "$APP/Contents/Resources/cliairplay"
+
 ARCH="$(uname -m)"
 swiftc -O -swift-version 5 -target "${ARCH}-apple-macos14.4" \
   src/Support.swift \
@@ -18,6 +24,9 @@ swiftc -O -swift-version 5 -target "${ARCH}-apple-macos14.4" \
   src/OutputMute.swift \
   src/WAVRecorder.swift \
   src/AirPlayBrowser.swift \
+  src/PCMConverter.swift \
+  src/SpeakerResolver.swift \
+  src/Streamer.swift \
   src/AppModel.swift \
   src/PopoverView.swift \
   src/AirliftApp.swift \
@@ -36,6 +45,7 @@ if [ -z "$SIGN_ID" ]; then
   echo "no signing identity found; signing ad-hoc"
 fi
 
+codesign --force --sign "$SIGN_ID" --timestamp=none "$APP/Contents/Resources/cliairplay"
 codesign --force --sign "$SIGN_ID" --timestamp=none "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 

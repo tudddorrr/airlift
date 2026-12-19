@@ -1,33 +1,37 @@
 # Capture and discovery
 
-Airlift's menu bar popover picks an audio device, picks an AirPlay 2 speaker found on the local network, and records the captured audio to a WAV file.
+Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers on the local network. The menu bar popover streams the picked source to the picked speaker. The `--record` CLI writes WAV for capture checks.
 
-## How it works
+## Sources and capture
 
-- `./build.sh` compiles `src/` into `Airlift.app` and signs it with the first Apple Development or Developer ID identity it finds.
-- `Airlift.app/Contents/MacOS/Airlift --record out.wav --source "MacBook Pro Microphone" --seconds 10` resolves the named device, or the first input device when `--source` is absent, and writes 16-bit PCM WAV at the device input rate and channel count. The built-in microphone records as 1 ch at 48000 Hz. The command asks for Microphone permission when needed.
-- `open Airlift.app` starts the menu bar app and opens its popover. Its header menu holds Mute default output and Quit. Quit terminates the app after capture stops and the WAV closes.
-- The Source list comes from `kAudioHardwarePropertyDevices`, the same devices Audio MIDI Setup shows. Input-capable devices sort first and the first one is selected by default. The Speaker list comes from an `_airplay._tcp` NWBrowser. Rows survive only when the TXT features bits mark AirPlay 2.
-- Mute default output starts on. It mutes the Mac's default output while lifting and restores the previous mute state on stop, toggle off, or failure.
-- Start lifting opens a save panel, asks for Microphone permission, and starts the device input and WAV recording. Stop lifting stops the input, closes the file, and reports a write failure instead of claiming success.
-- Picking a different source while lifting rebuilds the input capture and keeps the same recording file running.
-- Opening the popover asks macOS for Microphone permission when it is undecided. A denial, or a permission already denied in System Settings, adds the Microphone row to the Missing permissions card. Its button opens the Microphone pane. Reopening the popover after granting returns to Idle.
-- A blocked Local Network browser adds the Local Network row to the Missing permissions card. Its button opens the Local Network pane. Returning to the app restarts discovery.
-- `./tests/check.sh` builds the app, runs the feature-bit checks, records 3 seconds from the default input device, and checks the WAV with `afinfo`.
+- Sources are devices from `kAudioHardwarePropertyDevices`, the same list Audio MIDI Setup shows. Input-capable devices sort first and the first input is selected by default. Output-only devices stay listed but Start lifting fails with a no-input error.
+- Airlift does not capture apps or system audio through Core Audio process taps. The product is device-first; app capture is a separate product.
+- Capture reads the selected device's input IOProc as float32 at its native rate and channel count. Streaming converts it; the CLI keeps the device format.
 
-## Rules
+## Discovery
 
-- Both the CLI and the popover record 16-bit PCM WAV at the device input rate and channel count. The WAV client format converts float input to Int16.
-- AirPlay 2 detection uses the same feature bits as cliairplay. A comma-only `features` value parses as zero.
-- Mute default output defaults on. It mutes the default output device while capturing and restores the prior mute state. Quit in the menu terminates the app through the app delegate, which stops capture, restores output mute, and finishes the WAV.
-- `LSUIElement` keeps the app out of the Dock. The binary runs the record CLI for `--record` and `--help` and starts the menu bar app otherwise.
+- Speaker rows come from an `_airplay._tcp` `NWBrowser`. A row survives only when the TXT features bits mark AirPlay 2.
+- AirPlay 2 detection uses the same feature bits as cliairplay. A comma-only `features` value parses as zero, and rows without an AirPlay 2 bit stay hidden.
+- The current Mac's own AirPlay receiver is hidden. The browser compares the advertised service name with `Host.current().localizedName` so the Mac you are on does not show up as a destination.
+- The list shows names only. IP resolution starts when lifting starts and is never shown in the popover.
+
+## Permissions
+
+- Microphone uses `NSMicrophoneUsageDescription`. Local Network uses `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_airplay._tcp`.
+- The app owns the Local Network prompt and its `cliairplay` child inherits the grant. cliairplay cannot get its own prompt, so Local Network must be allowed for the app before the engine starts.
+- Opening the popover asks macOS for Microphone permission when it is undecided. A denial, or a blocked Local Network browser, adds rows to the Missing permissions card. Its button opens the matching System Settings pane. Returning to the app retries discovery.
+- Denied permissions replace the popover status section instead of showing a capture or stream error. Granted permissions do not appear.
+
+## Mute and CLI
+
+- Mute default output starts on and lives in the settings menu. It mutes the Mac's default output while lifting and restores the prior mute state on stop, toggle off, failure, takeover or quit.
+- `Airlift --record out.wav [--source <name>] [--seconds <n>] [--mute]` writes 16-bit PCM WAV at the device input rate and channel count. The built-in microphone records as 1 ch at 48000 Hz. `--help` prints usage.
+- The CLI exists for capture checks and as the diagnostic WAV path, not as the product stream. Quit restores output mute and finishes an active CLI WAV.
 
 ## Not now
 
-- Device capture works for input channels. Output-only devices such as MacBook Pro Speakers and Turntable list but raise a no-input error on Start lifting.
-- App capture, the Devices and Apps switcher, and the Apps tab left when the product moved to devices only.
-- Ins and outs under devices, speaker models, and IP addresses all left the canvas at the user's request.
-- Manual IP entry. The user cut Add speaker by IP, so discovery is the only speaker source.
-- Elapsed timer. The user asked for a waveform instead.
-- Lifting bar plane travel is fixed at 60 percent for now. The wave amplitude reacts to level.
-- Dark mode on canvas covers the Lifting state. The app follows the system appearance for every state.
+- App capture, process taps, the Devices and Apps switcher, and the Apps tab: the product moved to devices only.
+- Ins and outs under devices, speaker models, and IP addresses in the popover: cut from the UI.
+- Manual Add speaker by IP: discovery is the only speaker source.
+- Elapsed timer: the waveform is the live indicator.
+- Recording WAV from the popover: live streaming replaced the save panel. The CLI stays for capture checks.

@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+extension Notification.Name {
+    static let airliftPopoverDidHide = Notification.Name("com.tudor.airlift.popoverDidHide")
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBar: StatusBarController?
 
@@ -28,6 +32,7 @@ final class StatusBarController: NSObject {
     private let panel: PopoverPanel
     private var contentHeight: CGFloat = 400
     private var resignObserver: NSObjectProtocol?
+    private var toggleGate = ToggleGate()
 
     init(model: AppModel) {
         self.model = model
@@ -70,7 +75,7 @@ final class StatusBarController: NSObject {
                     return
                 }
             }
-            self.panel.orderOut(nil)
+            self.hidePopover()
         }
 
         if let button = statusItem.button {
@@ -97,12 +102,20 @@ final class StatusBarController: NSObject {
     }
 
     func close() {
+        hidePopover()
+    }
+
+    private func hidePopover() {
+        NotificationCenter.default.post(name: .airliftPopoverDidHide, object: nil)
         panel.orderOut(nil)
     }
 
     @objc private func togglePopover() {
+        guard toggleGate.shouldAccept(at: ProcessInfo.processInfo.systemUptime, interval: NSEvent.doubleClickInterval) else {
+            return
+        }
         if panel.isVisible {
-            panel.orderOut(nil)
+            hidePopover()
         } else {
             showPopover()
         }

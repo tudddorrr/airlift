@@ -16,7 +16,7 @@ final class DeviceCapture {
         guard source.inputChannels > 0 else {
             throw CaptureError.sourceUnavailable("\(source.name) has no audio input.")
         }
-        guard let streamFormat = DeviceCapture.inputFormat(source.deviceID) else {
+        guard let streamFormat = DeviceCapture.inputFormat(for: source.deviceID) else {
             throw CaptureError.osStatus("Could not read \(source.name)'s input format.")
         }
         guard streamFormat.mFormatFlags & kAudioFormatFlagIsFloat != 0,
@@ -73,7 +73,7 @@ final class DeviceCapture {
         onBuffer?(data, peak)
     }
 
-    private static func inputFormat(_ deviceID: AudioObjectID) -> AudioStreamBasicDescription? {
+    static func inputFormat(for deviceID: AudioObjectID) -> AudioStreamBasicDescription? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreamFormat,
             mScope: kAudioDevicePropertyScopeInput,
