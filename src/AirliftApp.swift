@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
+import QuartzCore
 
 extension Notification.Name {
     static let airliftPopoverDidHide = Notification.Name("com.tudor.airlift.popoverDidHide")
@@ -59,6 +60,11 @@ final class StatusBarController: NSObject {
     private let statusItem: NSStatusItem
     private let panel: FloatingPanel
     private var contentHeight: CGFloat = 400
+    private var displayedPanelHeight: CGFloat = 400
+    private var panelHeightTimer: Timer?
+    private var panelHeightFrom: CGFloat = 400
+    private var panelHeightTo: CGFloat = 400
+    private var panelHeightStart: CFTimeInterval = 0
     private var resignObserver: NSObjectProtocol?
     private var aboutObserver: NSObjectProtocol?
     private var reduceMotionObserver: NSObjectProtocol?
@@ -172,6 +178,7 @@ final class StatusBarController: NSObject {
 
     private func hidePopover() {
         NotificationCenter.default.post(name: .airliftPopoverDidHide, object: nil)
+        stopPanelHeightTimer()
         panel.orderOut(nil)
     }
 
@@ -189,6 +196,8 @@ final class StatusBarController: NSObject {
     private func showPopover() {
         guard statusItem.button?.window != nil else { return }
         about.close()
+        stopPanelHeightTimer()
+        displayedPanelHeight = contentHeight
         panel.setContentSize(NSSize(width: 320, height: contentHeight))
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
@@ -201,24 +210,82 @@ final class StatusBarController: NSObject {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let next = ceil(height)
-            guard next > 0, abs(next - self.contentHeight) > 0.5 else { return }
-            self.contentHeight = next
-            if self.panel.isVisible {
-                self.panel.setContentSize(NSSize(width: 320, height: next))
-                self.positionPanel()
+            guard next > 0 else { return }
+            if self.panelHeightTimer != nil, abs(next - self.displayedPanelHeight) <= 1 {
+                return
             }
+            guard abs(next - self.contentHeight) > 0.5 else { return }
+            self.contentHeight = next
+            guard self.panel.isVisible else {
+                self.displayedPanelHeight = next
+                return
+            }
+            self.animatePanelHeight(to: next)
         }
     }
 
-    private func positionPanel() {
-        guard let button = statusItem.button, let buttonWindow = button.window else { return }
+    private func animatePanelHeight(to target: CGFloat) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            stopPanelHeightTimer()
+            displayedPanelHeight = target
+            applyPanelHeight(target)
+            return
+        }
+        panelHeightFrom = displayedPanelHeight
+        panelHeightTo = target
+        panelHeightStart = CACurrentMediaTime()
+        if panelHeightTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                self?.tickPanelHeight()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            panelHeightTimer = timer
+        }
+    }
+
+    private func tickPanelHeight() {
+        guard panel.isVisible else {
+            stopPanelHeightTimer()
+            return
+        }
+        let progress = min(1, max(0, (CACurrentMediaTime() - panelHeightStart) / deviceRowDuration))
+        let eased = progress < 0.5
+            ? 4 * progress * progress * progress
+            : 1 - pow(-2 * progress + 2, 3) / 2
+        if progress >= 1 {
+            displayedPanelHeight = panelHeightTo
+            applyPanelHeight(panelHeightTo)
+            stopPanelHeightTimer()
+            return
+        }
+        displayedPanelHeight = panelHeightFrom + (panelHeightTo - panelHeightFrom) * CGFloat(eased)
+        applyPanelHeight(displayedPanelHeight)
+    }
+
+    private func applyPanelHeight(_ height: CGFloat) {
+        guard let frame = panelFrame(height: height) else { return }
+        panel.setFrame(frame, display: true)
+    }
+
+    private func stopPanelHeightTimer() {
+        panelHeightTimer?.invalidate()
+        panelHeightTimer = nil
+    }
+
+    private func panelFrame(height: CGFloat) -> NSRect? {
+        guard let button = statusItem.button, let buttonWindow = button.window else { return nil }
         let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let size = panel.frame.size
+        let width: CGFloat = 320
         let screen = buttonWindow.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let x = max(visible.minX + 8, min(buttonRect.midX - size.width / 2, visible.maxX - size.width - 8))
+        let x = max(visible.minX + 8, min(buttonRect.midX - width / 2, visible.maxX - width - 8))
         let top = min(buttonRect.minY - 4, visible.maxY - 4)
-        panel.setFrameOrigin(NSPoint(x: x, y: top - size.height))
+        return NSRect(x: x, y: top - height, width: width, height: height)
+    }
+
+    private func positionPanel() {
+        guard let frame = panelFrame(height: panel.frame.size.height) else { return }
+        panel.setFrameOrigin(frame.origin)
     }
 
     private func updateStatusIcon(for state: LiftingState) {

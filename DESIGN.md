@@ -140,6 +140,8 @@ Motion explains state and live audio. Use eased, brief transitions and avoid bou
 
 - The plane and waveform show live activity. Idle and connecting states use muted marks; accent grows as audio becomes live.
 - State changes should morph or fade in place where possible instead of replacing the whole interface.
+- The shortcut feedback label fades and slides in from the trailing edge, exits the same way, and replaces its text in place with no motion when another shortcut replaces it.
+- Hiding, unhiding or toggling Show hidden devices collapses or expands rows with a fade while the popover height eases with them. Lists clamp at 5 rows and scroll beyond that.
 - Stop transitions should resolve into the idle state and never generate new audio-looking movement after capture stops.
 - In the menu bar, connecting pulses its three dots center-out, and the lifting mark follows live audio with three pulsing bars and a plane bob so the bars keep moving at a steady level. Idle and lost marks stay still, and Reduce Motion keeps the static connecting and lifting marks.
 - Menus, dialogs and popovers open and close without theatrical effects.
@@ -164,7 +166,7 @@ Copy lives in the views and models. Update `DESIGN.md` only when the voice or te
 
 Components share the tokens above and reuse the existing SwiftUI views instead of restyling controls locally.
 
-- **Popover controls**: `@src/PopoverView.swift` and `@src/MarqueeText.swift` for rows, selection dots, buttons, switches, volume slider and warning strips.
+- **Popover controls**: `@src/PopoverView.swift`, `@src/Motion.swift` and `@src/MarqueeText.swift` for rows, selection dots, buttons, switches, volume slider, shortcut feedback label and warning strips.
 - **Lifting route**: `@src/LiftRouteView.swift` for the waveform and plane.
 - **About dialog**: `@src/AboutPanel.swift` for the floating dialog card and close button.
 - **Icons**: `@src/AppIcon.svg` for the app icon and `@src/MenuBarIcon.swift` for the menu bar connecting and lifting marks.
@@ -174,7 +176,7 @@ Component guidance:
 - Rows stay keyboard reachable and keep the selected dot readable.
 - Device rows use the icon tile as the hide and unhide control, and the row stays unhighlighted while the pointer is on the tile. Hovering a visible row's tile shows the hide glyph. Hidden rows dim the name and radio dot with SwiftUI's disabled state, show the device glyph in a lighter tone, and swap to the eye glyph on hover. Hide and unhide eye glyphs use the full icon tone.
 - Settings menu rows show keyboard shortcuts in caption ink-muted beside the switch or at the trailing edge.
-- Shortcut feedback label: accent-soft fill, accent-text for the change and ink-muted caption for the shortcut.
+- Shortcut feedback label: accent-soft fill, accent-text for the change and ink-muted caption for the shortcut. It enters and exits with a short fade and slide. It replaces its text in place with no animation, and stays in place under Reduce Motion.
 - Use the primary button for the main action and the fixed white secondary button for supporting actions.
 - The volume slider uses speaker icons at its ends, an accent fill, a white bordered thumb and no numeric readout.
 - Route, status and menu bar marks show state without relying on colour alone. Keep the menu bar mark a template image.
