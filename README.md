@@ -1,8 +1,8 @@
 # Airlift
 
-Airlift redirects audio to AirPlay 2 speakers.
-
 https://github.com/user-attachments/assets/3d25cea5-d6d4-4180-9a55-44fc970efc31
+
+Airlift redirects audio to AirPlay 2 speakers.
 
 ## Install
 
