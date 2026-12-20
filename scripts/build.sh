@@ -14,11 +14,13 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 if [ ! -x "$ROOT/vendor/cliairplay" ]; then
+  echo "fetching cliairplay engine"
   "$ROOT/scripts/fetch-engine.sh"
 fi
 cp vendor/cliairplay "$RES/cliairplay"
 chmod +x "$RES/cliairplay"
 
+echo "generating app icon and menu bar images"
 sips -s format png -z 1024 1024 src/AppIcon.svg --out "$TMP/icon-1024.png" >/dev/null
 ICONSET="$TMP/AppIcon.iconset"
 mkdir -p "$ICONSET"
@@ -43,6 +45,7 @@ SOURCES=(src/*.swift)
 ARCHS="${ARCHS:-arm64 x86_64}"
 BINARIES=()
 for arch in $ARCHS; do
+  echo "compiling Airlift for $arch"
   out="$TMP/Airlift-$arch"
   swiftc -O -swift-version 5 -target "${arch}-apple-macos14.4" \
     "${SOURCES[@]}" \
@@ -75,6 +78,7 @@ if [ -z "$SIGN_ID" ]; then
   echo "no signing identity found; signing ad-hoc"
 fi
 
+echo "signing with $SIGN_ID"
 if [[ "$SIGN_ID" == *"Developer ID Application"* ]]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$RES/cliairplay"
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" --entitlements "$ROOT/src/Airlift.entitlements" "$APP"
