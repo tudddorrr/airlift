@@ -19,6 +19,9 @@ done
 swiftc -O -swift-version 5 src/AirPlayFeatures.swift tests/TestSupport.swift tests/feature-check.swift -o /tmp/airlift-feature-check
 /tmp/airlift-feature-check
 
+swiftc -O -swift-version 5 src/HiddenDevices.swift tests/TestSupport.swift tests/hidden-check.swift -o /tmp/airlift-hidden-check
+/tmp/airlift-hidden-check
+
 swiftc -O -swift-version 5 src/Support.swift src/PCMConverter.swift tests/TestSupport.swift tests/pcm-check.swift -o /tmp/airlift-pcm-check -framework AudioToolbox
 /tmp/airlift-pcm-check
 

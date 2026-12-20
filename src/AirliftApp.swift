@@ -21,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar?.close()
         AppModel.shared.shutdown()
     }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusBar?.handleReopen()
+        return false
+    }
 }
 
 final class PopoverPanel: NSPanel {
@@ -63,6 +68,7 @@ final class StatusBarController: NSObject {
     init(model: AppModel) {
         self.model = model
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.isVisible = true
         panel = PopoverPanel(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
             styleMask: [.borderless],
@@ -117,6 +123,9 @@ final class StatusBarController: NSObject {
             self.hidePopover()
             self.about.show()
         }
+        about.onDismiss = { [weak self] in
+            self?.showPopover()
+        }
     }
 
     deinit {
@@ -133,6 +142,10 @@ final class StatusBarController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             self?.showPopover()
         }
+    }
+
+    func handleReopen() {
+        showPopover()
     }
 
     func close() {

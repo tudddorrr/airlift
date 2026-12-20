@@ -19,6 +19,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var selectedSourceID: String?
     @Published private(set) var speakers: [SpeakerDevice] = []
     @Published private(set) var selectedSpeakerID: String?
+    @Published private(set) var hiddenSourceIDs: Set<String>
+    @Published private(set) var hiddenSpeakerIDs: Set<String>
+    @Published private(set) var showHiddenDevices = false
     @Published private(set) var speakersSettled = false
     @Published private(set) var localNetworkBlocked = false
     @Published private(set) var muteSource = true
@@ -28,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
 
     private static let waveformPointCount = 128
+    private static let maxConnectRetries = 5
 
     private let capture = DeviceCapture()
     private let outputMute = OutputMute()
@@ -35,12 +39,15 @@ final class AppModel: ObservableObject {
     private let browser = AirPlayBrowser()
     private let streamer = Streamer()
     private var activeResolver: SpeakerResolver?
+    private var allSources: [SourceItem] = []
     private var activeSpeaker: SpeakerDevice?
     private var retainedSpeaker: SpeakerDevice?
     private var discoveredSpeakers: [SpeakerDevice] = []
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
     private var startID = 0
+    private var connectRetryCount = 0
+    private var connectRetryTask: DispatchWorkItem?
     private var sourceTimer: Timer?
     private var waveformTimer: Timer?
     private var activationObserver: NSObjectProtocol?
@@ -83,6 +90,14 @@ final class AppModel: ObservableObject {
 
     private init() {
         startAtLogin = loginItem.isEnabled
+        hiddenSourceIDs = HiddenDeviceStore.load(key: HiddenDeviceStore.sourceKey)
+        hiddenSpeakerIDs = HiddenDeviceStore.load(key: HiddenDeviceStore.speakerKey)
+        if let stored = UserDefaults.standard.object(forKey: "muteSource") as? Bool {
+            muteSource = stored
+        }
+        if let stored = UserDefaults.standard.object(forKey: "showHiddenDevices") as? Bool {
+            showHiddenDevices = stored
+        }
         if let stored = UserDefaults.standard.object(forKey: "speakerVolume") as? Int {
             speakerVolume = min(100, max(0, stored))
         }
@@ -127,6 +142,8 @@ final class AppModel: ObservableObject {
         sourceTimer = nil
         browser.stop()
         startID += 1
+        connectRetryTask?.cancel()
+        connectRetryTask = nil
         activeResolver?.cancel()
         activeResolver = nil
         capture.stop()
@@ -144,7 +161,7 @@ final class AppModel: ObservableObject {
     }
 
     func selectSource(_ id: String) {
-        guard selectedSourceID != id else { return }
+        guard selectedSourceID != id, !hiddenSourceIDs.contains(id) else { return }
         selectedSourceID = id
         if case .failed = state {
             state = .idle
@@ -158,11 +175,11 @@ final class AppModel: ObservableObject {
     }
 
     func selectSpeaker(_ id: String) {
-        guard selectedSpeakerID != id else { return }
+        guard selectedSpeakerID != id, !hiddenSpeakerIDs.contains(id) else { return }
         selectedSpeakerID = id
         if let retained = retainedSpeaker, retained.id != id {
             retainedSpeaker = nil
-            speakers = speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting, retained: nil)
+            refreshSpeakers()
         }
         if case .failed = state {
             state = .idle
@@ -172,9 +189,47 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func isSourceHidden(_ id: String) -> Bool {
+        hiddenSourceIDs.contains(id)
+    }
+
+    func isSpeakerHidden(_ id: String) -> Bool {
+        hiddenSpeakerIDs.contains(id)
+    }
+
+    func toggleSourceHidden(_ id: String) {
+        guard let next = toggledHiddenIDs(hiddenSourceIDs, id: id, selectedID: selectedSourceID) else { return }
+        hiddenSourceIDs = next
+        HiddenDeviceStore.save(hiddenSourceIDs, key: HiddenDeviceStore.sourceKey)
+        sources = visibleSources(allSources)
+        if selectedSourceID == nil {
+            selectedSourceID = selectableSources(allSources).first?.id
+        }
+    }
+
+    func toggleSpeakerHidden(_ id: String) {
+        guard let next = toggledHiddenIDs(hiddenSpeakerIDs, id: id, selectedID: selectedSpeakerID) else { return }
+        hiddenSpeakerIDs = next
+        HiddenDeviceStore.save(hiddenSpeakerIDs, key: HiddenDeviceStore.speakerKey)
+        let all = allSpeakerList()
+        speakers = visibleSpeakers(all)
+        if selectedSpeakerID == nil {
+            selectedSpeakerID = selectableSpeakers(all).first?.id
+        }
+    }
+
+    func setShowHiddenDevices(_ on: Bool) {
+        guard showHiddenDevices != on else { return }
+        showHiddenDevices = on
+        UserDefaults.standard.set(on, forKey: "showHiddenDevices")
+        sources = visibleSources(allSources)
+        refreshSpeakers()
+    }
+
     func setMute(_ on: Bool) {
         guard muteSource != on else { return }
         muteSource = on
+        UserDefaults.standard.set(on, forKey: "muteSource")
         if isLifting {
             if on {
                 outputMute.mute()
@@ -269,6 +324,10 @@ final class AppModel: ObservableObject {
     }
 
     private func startStreaming(source: SourceItem, speaker: SpeakerDevice) {
+        connectRetryTask?.cancel()
+        connectRetryTask = nil
+        connectRetryCount = 0
+
         guard source.inputChannels > 0 else {
             handle(.sourceUnavailable("\(source.name) has no audio input"))
             return
@@ -296,6 +355,8 @@ final class AppModel: ObservableObject {
     private func beginStreaming(source: SourceItem, speaker: SpeakerDevice) {
         startID += 1
         let currentID = startID
+        connectRetryTask?.cancel()
+        connectRetryTask = nil
 
         activeSpeaker = speaker
         retainedSpeaker = nil
@@ -377,13 +438,38 @@ final class AppModel: ObservableObject {
             }
         case .failed(let message):
             if isLifting {
+                if state == .connecting,
+                   Streamer.isNetworkGuidance(message),
+                   connectRetryCount < Self.maxConnectRetries,
+                   let source = selectedSource,
+                   let speaker = activeSpeaker {
+                    connectRetryCount += 1
+                    streamer.stop()
+                    stopActiveAudio()
+                    outputMute.restore()
+                    scheduleConnectRetry(source: source, speaker: speaker)
+                    return
+                }
                 finishActive(.failed(message))
             }
         }
     }
 
+    private func scheduleConnectRetry(source: SourceItem, speaker: SpeakerDevice) {
+        connectRetryTask?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isLifting, self.state == .connecting else { return }
+            self.beginStreaming(source: source, speaker: speaker)
+        }
+        connectRetryTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    }
+
     private func finishActive(_ newState: LiftingState, stopEngine: Bool = false) {
         startID += 1
+        connectRetryTask?.cancel()
+        connectRetryTask = nil
+        connectRetryCount = 0
         activeResolver?.cancel()
         activeResolver = nil
         if stopEngine {
@@ -398,7 +484,7 @@ final class AppModel: ObservableObject {
             retainedSpeaker = previousSpeaker
             browser.start()
         }
-        speakers = speakerList(discovered: discoveredSpeakers, active: nil, isLifting: false, retained: retainedSpeaker)
+        refreshSpeakers()
     }
 
     private func failActive(_ error: Error, stopEngine: Bool) {
@@ -432,13 +518,40 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func visibleSources(_ all: [SourceItem]) -> [SourceItem] {
+        visibleDevices(all, hiddenIDs: hiddenSourceIDs, showHidden: showHiddenDevices) { $0.id }
+    }
+
+    private func selectableSources(_ all: [SourceItem]) -> [SourceItem] {
+        selectableDevices(all, hiddenIDs: hiddenSourceIDs) { $0.id }
+    }
+
+    private func allSpeakerList() -> [SpeakerDevice] {
+        speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting, retained: retainedSpeaker)
+    }
+
+    private func visibleSpeakers(_ all: [SpeakerDevice]) -> [SpeakerDevice] {
+        visibleDevices(all, hiddenIDs: hiddenSpeakerIDs, showHidden: showHiddenDevices) { $0.id }
+    }
+
+    private func selectableSpeakers(_ all: [SpeakerDevice]) -> [SpeakerDevice] {
+        selectableDevices(all, hiddenIDs: hiddenSpeakerIDs) { $0.id }
+    }
+
+    private func refreshSpeakers() {
+        speakers = visibleSpeakers(allSpeakerList())
+    }
+
     private func refreshSources() {
         let current = AudioSourceCatalog.currentSources()
-        if sources != current {
-            sources = current
+        allSources = current
+        let visible = visibleSources(current)
+        if sources != visible {
+            sources = visible
         }
 
-        if let selected = selectedSourceID, let source = current.first(where: { $0.id == selected }) {
+        let selectable = selectableSources(current)
+        if let selected = selectedSourceID, let source = selectable.first(where: { $0.id == selected }) {
             if isLifting {
                 ensureFormatUnchanged(source)
             }
@@ -450,8 +563,7 @@ final class AppModel: ObservableObject {
             finishActive(.failed("\(name) disconnected"), stopEngine: true)
         }
 
-        let firstInput = current.first
-        selectedSourceID = firstInput?.id
+        selectedSourceID = selectable.first?.id
     }
 
     private func ensureFormatUnchanged(_ source: SourceItem) {
@@ -484,13 +596,15 @@ final class AppModel: ObservableObject {
             retainedSpeaker = nil
         }
         discoveredSpeakers = devices
-        speakers = speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting, retained: retainedSpeaker)
+        let all = allSpeakerList()
+        speakers = visibleSpeakers(all)
         speakersSettled = settled
-        if let selected = selectedSpeakerID, speakers.contains(where: { $0.id == selected }) {
+        let selectable = selectableSpeakers(all)
+        if let selected = selectedSpeakerID, selectable.contains(where: { $0.id == selected }) {
             return
         }
         if isLifting { return }
-        selectedSpeakerID = speakers.first?.id
+        selectedSpeakerID = selectable.first?.id
     }
 
     private func startWaveformTimer() {

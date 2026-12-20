@@ -2,21 +2,154 @@ import SwiftUI
 import AppKit
 import Combine
 
+private let menuShortcutWidth: CGFloat = 36
+private let shortcutFeedbackHold: UInt64 = 1_600_000_000
+private let shortcutFeedbackEnter = 0.18
+private let shortcutFeedbackExit = 0.14
+
+struct MenuShortcut {
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+
+    var label: String {
+        var text = ""
+        if modifiers.contains(.control) { text += "⌃" }
+        if modifiers.contains(.option) { text += "⌥" }
+        if modifiers.contains(.shift) { text += "⇧" }
+        if modifiers.contains(.command) { text += "⌘" }
+        return text + String(key.character).uppercased()
+    }
+}
+
+private let muteShortcut = MenuShortcut(key: "m", modifiers: [.command, .shift])
+private let showHiddenShortcut = MenuShortcut(key: "h", modifiers: [.command, .shift])
+private let quitShortcut = MenuShortcut(key: "q", modifiers: .command)
+
+private struct MenuShortcutAction: View {
+    let shortcut: MenuShortcut
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { EmptyView() }
+            .keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
+            .buttonStyle(.plain)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ShortcutFeedback: Equatable {
+    let id = UUID()
+    let text: String
+    let shortcut: String
+}
+
 struct PopoverView: View {
     var onHeightChange: ((CGFloat) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var hoveringMenu = false
+    @State private var shortcutFeedback: ShortcutFeedback?
+    @State private var feedbackQueue: [ShortcutFeedback] = []
+    @State private var feedbackShown = false
+    @State private var feedbackExiting = false
+    @State private var feedbackTask: Task<Void, Never>?
     @FocusState private var volumeFocused: Bool
 
 
     var body: some View {
         popoverCard
+            .background(shortcutActions)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { height in
                 onHeightChange?(height)
             }
+    }
+
+    private func showShortcutFeedback(_ text: String, shortcut: MenuShortcut) {
+        guard !showSettings else { return }
+        let feedback = ShortcutFeedback(text: text, shortcut: shortcut.label)
+        guard shortcutFeedback != nil else {
+            startShortcutFeedback(feedback)
+            return
+        }
+        feedbackQueue.append(feedback)
+        beginShortcutFeedbackExit()
+    }
+
+    private func clearShortcutFeedback() {
+        feedbackTask?.cancel()
+        feedbackTask = nil
+        feedbackQueue.removeAll()
+        shortcutFeedback = nil
+        feedbackShown = false
+        feedbackExiting = false
+    }
+
+    private func startShortcutFeedback(_ feedback: ShortcutFeedback) {
+        feedbackTask?.cancel()
+        feedbackExiting = false
+        shortcutFeedback = feedback
+        feedbackShown = false
+
+        feedbackTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled, shortcutFeedback?.id == feedback.id else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: shortcutFeedbackEnter)) {
+                feedbackShown = true
+            }
+            try? await Task.sleep(nanoseconds: shortcutFeedbackHold)
+            guard !Task.isCancelled, shortcutFeedback?.id == feedback.id else { return }
+            beginShortcutFeedbackExit()
+        }
+    }
+
+    private func beginShortcutFeedbackExit() {
+        guard shortcutFeedback != nil, !feedbackExiting else { return }
+        feedbackTask?.cancel()
+        feedbackExiting = true
+        withAnimation(reduceMotion ? nil : .easeIn(duration: shortcutFeedbackExit)) {
+            feedbackShown = false
+        }
+        let delay: UInt64 = reduceMotion ? 0 : UInt64(shortcutFeedbackExit * 1_000_000_000)
+        feedbackTask = Task { @MainActor in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
+            guard !Task.isCancelled else { return }
+            feedbackExiting = false
+            if feedbackQueue.isEmpty {
+                shortcutFeedback = nil
+                feedbackTask = nil
+            } else {
+                let next = feedbackQueue.removeFirst()
+                feedbackTask = nil
+                startShortcutFeedback(next)
+            }
+        }
+    }
+
+    private var shortcutActions: some View {
+        HStack(spacing: 0) {
+            MenuShortcutAction(shortcut: muteShortcut) {
+                let on = !model.muteSource
+                model.setMute(on)
+                showShortcutFeedback(on ? "Default output muted" : "Default output unmuted", shortcut: muteShortcut)
+            }
+            MenuShortcutAction(shortcut: showHiddenShortcut) {
+                let on = !model.showHiddenDevices
+                model.setShowHiddenDevices(on)
+                showShortcutFeedback(on ? "Hidden devices listed" : "Hidden devices unlisted", shortcut: showHiddenShortcut)
+            }
+            MenuShortcutAction(shortcut: quitShortcut) {
+                NSApp.terminate(nil)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 
     private var popoverCard: some View {
@@ -54,6 +187,7 @@ struct PopoverView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .airliftPopoverDidHide)) { _ in
             showSettings = false
+            clearShortcutFeedback()
             volumeFocused = false
         }
         .simultaneousGesture(TapGesture().onEnded {
@@ -63,9 +197,13 @@ struct PopoverView: View {
 
     private var settingsMenu: some View {
         VStack(spacing: 0) {
-            menuSwitchRow(title: "Mute default output", isOn: Binding(
+            menuSwitchRow(title: "Mute default output", shortcut: muteShortcut, isOn: Binding(
                 get: { model.muteSource },
                 set: { model.setMute($0) }
+            ))
+            menuSwitchRow(title: "Show hidden devices", shortcut: showHiddenShortcut, isOn: Binding(
+                get: { model.showHiddenDevices },
+                set: { model.setShowHiddenDevices($0) }
             ))
             menuSwitchRow(title: "Start at login", isOn: Binding(
                 get: { model.startAtLogin },
@@ -78,17 +216,16 @@ struct PopoverView: View {
                 .padding(.horizontal, 4)
                 .padding(.vertical, 4)
 
-            MenuActionButton(title: "About Airlift") {
+            MenuActionButton(title: "About Airlift", shortcut: nil) {
                 showSettings = false
                 NotificationCenter.default.post(name: .airliftShowAbout, object: nil)
             }
-            MenuActionButton(title: "Quit") {
+            MenuActionButton(title: "Quit", shortcut: quitShortcut) {
                 NSApp.terminate(nil)
             }
-            .keyboardShortcut("q", modifiers: .command)
         }
         .padding(4)
-        .frame(width: 220)
+        .frame(width: 260)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(Palette.ground)
@@ -97,12 +234,17 @@ struct PopoverView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
     }
 
-    private func menuSwitchRow(title: String, isOn: Binding<Bool>) -> some View {
+    private func menuSwitchRow(
+        title: String,
+        shortcut: MenuShortcut? = nil,
+        isOn: Binding<Bool>
+    ) -> some View {
         HStack(spacing: 8) {
             Text(title)
                 .font(FontRamp.body())
                 .foregroundColor(Palette.ink)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .contentShape(Rectangle())
                 .onTapGesture { isOn.wrappedValue.toggle() }
             Spacer(minLength: 0)
@@ -112,6 +254,11 @@ struct PopoverView: View {
                 .controlSize(.small)
                 .tint(Palette.accent)
                 .accessibilityLabel(title)
+            Text(shortcut?.label ?? "")
+                .font(FontRamp.caption())
+                .foregroundColor(Palette.inkMuted)
+                .lineLimit(1)
+                .frame(width: menuShortcutWidth, alignment: .trailing)
         }
         .padding(.horizontal, 8)
         .frame(height: 32)
@@ -121,19 +268,38 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             Wordmark()
             Spacer(minLength: 0)
-            Button {
-                showSettings.toggle()
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(FontRamp.body(.semibold))
-                    .foregroundColor(showSettings ? Palette.ink : Palette.inkMuted)
-                    .frame(width: 24, height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(showSettings || hoveringMenu ? Palette.surface : Color.clear))
+            ZStack(alignment: .trailing) {
+                Button {
+                    let opening = !showSettings
+                    showSettings = opening
+                    if opening {
+                        clearShortcutFeedback()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(FontRamp.body(.semibold))
+                        .foregroundColor(showSettings ? Palette.ink : Palette.inkMuted)
+                        .frame(width: 24, height: 24)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(showSettings || hoveringMenu ? Palette.surface : Color.clear))
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveringMenu = $0 }
+                .accessibilityLabel("More")
+                .help("Settings and Quit")
+
+                if let shortcutFeedback {
+                    Button {
+                        showSettings = true
+                        clearShortcutFeedback()
+                    } label: {
+                        ShortcutFlashLabel(text: shortcutFeedback.text, shortcut: shortcutFeedback.shortcut)
+                    }
+                    .buttonStyle(.plain)
+                    .id(shortcutFeedback.id)
+                    .scaleEffect(feedbackShown ? 1 : 0.92, anchor: .trailing)
+                    .accessibilityLabel("\(shortcutFeedback.text), \(shortcutFeedback.shortcut)")
+                }
             }
-            .buttonStyle(.plain)
-            .onHover { hoveringMenu = $0 }
-            .accessibilityLabel("More")
-            .help("Settings and Quit")
         }
         .frame(minHeight: 24)
         .padding(.leading, 12)
@@ -159,7 +325,9 @@ struct PopoverView: View {
                                 title: source.name,
                                 icon: sourceSymbol(for: source),
                                 selected: model.selectedSourceID == source.id,
-                                action: { model.selectSource(source.id) }
+                                hidden: model.isSourceHidden(source.id),
+                                action: { model.selectSource(source.id) },
+                                visibilityAction: { model.toggleSourceHidden(source.id) }
                             )
                         }
                     }
@@ -232,7 +400,9 @@ struct PopoverView: View {
                             title: speaker.name,
                             icon: speakerSymbol(name: speaker.name, model: speaker.model),
                             selected: model.selectedSpeakerID == speaker.id,
-                            action: { model.selectSpeaker(speaker.id) }
+                            hidden: model.isSpeakerHidden(speaker.id),
+                            action: { model.selectSpeaker(speaker.id) },
+                            visibilityAction: { model.toggleSpeakerHidden(speaker.id) }
                         )
                     }
                 }
@@ -434,6 +604,28 @@ struct PopoverView: View {
     }
 }
 
+private struct ShortcutFlashLabel: View {
+    let text: String
+    let shortcut: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(FontRamp.caption(.semibold))
+                .foregroundColor(Palette.accentText)
+            Text(shortcut)
+                .font(FontRamp.caption())
+                .foregroundColor(Palette.inkMuted)
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.accentSoft))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct Wordmark: View {
     private let offsets: [CGFloat] = [1.0, 0.2, 0.8, -0.8, -0.2, -1.6, -1.0]
 
@@ -454,20 +646,31 @@ struct Wordmark: View {
 
 struct MenuActionButton: View {
     let title: String
+    let shortcut: MenuShortcut?
     let action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(FontRamp.body())
-                .foregroundColor(Palette.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 32)
-                .padding(.horizontal, 8)
-                .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Palette.surface : Color.clear))
-                .contentShape(Rectangle())
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(FontRamp.body())
+                    .foregroundColor(Palette.ink)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                Text(shortcut?.label ?? "")
+                    .font(FontRamp.caption())
+                    .foregroundColor(Palette.inkMuted)
+                    .lineLimit(1)
+                    .frame(width: menuShortcutWidth, alignment: .trailing)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 32)
+            .padding(.horizontal, 8)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Palette.surface : Color.clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -544,41 +747,85 @@ struct PickerRow: View {
     let title: String
     let icon: String
     let selected: Bool
+    let hidden: Bool
     let action: () -> Void
+    let visibilityAction: () -> Void
 
-    @State private var hovering = false
+    @State private var hoveringRow = false
+    @State private var hoveringIcon = false
+
+    private var rowHighlighted: Bool {
+        if hidden { return false }
+        return selected || (hoveringRow && !hoveringIcon)
+    }
+
+    private var iconSymbol: String {
+        if hidden { return hoveringIcon ? "eye" : icon }
+        if !selected && hoveringIcon { return "eye.slash" }
+        return icon
+    }
+
+    private var iconColor: Color {
+        if selected { return Palette.accent }
+        if hidden { return hoveringIcon ? Palette.icon : Palette.icon.opacity(0.5) }
+        return Palette.icon
+    }
+
+    private var iconRenderingMode: SymbolRenderingMode {
+        if iconSymbol == "eye" || iconSymbol == "eye.slash" { return .monochrome }
+        if hidden && !hoveringIcon { return .monochrome }
+        return .hierarchical
+    }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
+        HStack(spacing: 12) {
+            if selected {
                 iconTile
-                MarqueeText(
-                    text: title,
-                    font: FontRamp.body(.medium),
-                    color: Palette.ink,
-                    lineHeight: 18
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-                SelectionDot(selected: selected)
+            } else {
+                Button(action: visibilityAction) {
+                    iconTile
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveringIcon = $0 }
+                .accessibilityLabel(hidden ? "Unhide \(title)" : "Hide \(title)")
+                .help(hidden ? "Unhide \(title)" : "Hide \(title)")
             }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 6).fill(selected || hovering ? Palette.accentSoft : Color.clear))
+
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    MarqueeText(
+                        text: title,
+                        font: FontRamp.body(.medium),
+                        color: Palette.ink,
+                        lineHeight: 18
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    SelectionDot(selected: selected)
+                }
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(hidden)
+            .onHover { hoveringRow = $0 }
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityValue(hidden ? "Hidden" : "")
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(rowHighlighted ? Palette.accentSoft : Color.clear))
     }
 
     private var iconTile: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 5).fill(Palette.ground)
             RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line, lineWidth: 1)
-            Image(systemName: icon)
+            Image(systemName: iconSymbol)
                 .font(FontRamp.body(.medium))
-                .foregroundColor(selected ? Palette.accent : Palette.icon)
+                .symbolRenderingMode(iconRenderingMode)
+                .foregroundColor(iconColor)
         }
         .frame(width: 24, height: 24)
     }

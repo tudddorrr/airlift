@@ -15,6 +15,14 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 - The list shows names only. IP resolution starts when lifting starts and is never shown in the popover.
 - The active speaker stays listed while lifting, even when discovery drops its advertisement. After stopping, a selected speaker that discovery has not returned stays listed until another speaker is selected.
 
+## Hidden devices
+
+- Hovering a device icon tile swaps it for the hide button without highlighting the row. Clicking it hides that source or speaker from its list.
+- The selected source and speaker have no hide button. Airlift never selects a hidden row.
+- Airlift stores hidden ids across launches.
+- Show hidden devices sits in the settings menu and persists across launches. It starts off on first run. While it is on, Airlift shows hidden rows in list order with a dimmed name, the radio dot and an unhide button in the icon tile.
+- The `--record` CLI ignores hidden ids.
+
 ## Permissions
 
 - Airlift uses Microphone and Local Network permissions. The app owns the Local Network grant for its `cliairplay` child, which cannot get its own prompt.
@@ -23,10 +31,13 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 
 ## About
 
-- About Airlift closes the popover and opens the dialog with the version, author and source link.
+- About Airlift closes the popover and opens the dialog with the version, author and source link. Closing the dialog brings the popover back.
 
 ## Mute, login and CLI
 
-- Mute default output starts on and lives in the settings menu. It mutes the Mac's default output while lifting and restores the prior mute state on stop, toggle off, failure, takeover or quit.
-- Start at login lives in the settings menu and starts off. Clicking either switch label flips its switch. A failed change returns the switch to the saved state and shows an alert.
+- The settings menu lists Mute default output, Show hidden devices, Start at login, About Airlift and Quit.
+- Mute default output starts on and persists across launches. It mutes the Mac's default output while lifting and restores the prior mute state on stop, toggle off, failure, takeover or quit. ⇧⌘M toggles it while the popover is open.
+- Start at login starts off. Clicking a switch label flips its switch. A failed change returns the switch to the saved state and shows an alert.
+- Show hidden devices toggles with ⇧⌘H while the popover is open. ⌘Q quits.
+- A setting shortcut shows a header label in place of the menu dots. The label names the change and the shortcut, and clears after about 1.6 seconds or when the settings menu opens. Clicking the label opens the settings menu. While the menu is open, the shortcut changes the switch without the label. A new shortcut starts the current label's exit animation immediately and queues its feedback next.
 - `Airlift --record` writes 16-bit PCM WAV at the capture rate and channel count for capture diagnostics. `--help` prints the options. The CLI is a separate process and is not the product stream. It restores output mute and finishes the WAV on stop, SIGINT or SIGTERM.

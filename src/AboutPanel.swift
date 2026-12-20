@@ -23,6 +23,7 @@ final class AboutPanel: NSPanel {
 }
 
 final class AboutPanelController {
+    var onDismiss: (() -> Void)?
     private var panel: AboutPanel?
 
     func show() {
@@ -30,7 +31,7 @@ final class AboutPanelController {
         if let existing = panel {
             target = existing
         } else {
-            let view = AboutView { [weak self] in self?.close() }
+            let view = AboutView { [weak self] in self?.dismiss() }
             let hosting = NSHostingView(rootView: view)
             hosting.setFrameSize(hosting.fittingSize)
 
@@ -42,7 +43,7 @@ final class AboutPanelController {
             )
             configureFloatingPanel(created, hasShadow: false, movable: true)
             created.contentView = hosting
-            created.onClose = { [weak self] in self?.close() }
+            created.onClose = { [weak self] in self?.dismiss() }
             target = created
             self.panel = created
         }
@@ -51,6 +52,11 @@ final class AboutPanelController {
         target.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         clearFocus(target)
+    }
+
+    func dismiss() {
+        close()
+        onDismiss?()
     }
 
     func close() {

@@ -4,16 +4,16 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 
 ## Commands
 
-- `./scripts/build.sh` builds and signs `Airlift.app`. It fetches the engine when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both. `scripts/build.sh` lists Swift files explicitly.
+- `./scripts/build.sh` builds and signs `Airlift.app` from every `src/*.swift` file. It fetches the engine when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both.
 - `./scripts/fetch-engine.sh` downloads the pinned `cliairplay` for both Mac architectures, checks its SHA256, and runs `--check`.
-- `./scripts/check.sh` builds the app, runs the feature-bit, PCM, stream error, speaker and toggle checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
+- `./scripts/check.sh` builds the app, runs the feature-bit, hidden-device, PCM, stream error, speaker and toggle checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
 - `Airlift.app/Contents/MacOS/Airlift --record <out.wav> [--source <name>] [--seconds <n>] [--mute]` writes a 16-bit PCM WAV at the capture rate and channel count for capture diagnostics. `--help` lists the options. It needs Microphone permission for the terminal host.
-- `open Airlift.app` launches the menu bar app. Quit comes from the header menu.
+- `open Airlift.app` launches the menu bar app. If it is already running, it opens the popover. Quit comes from the header menu.
 
 ## File map
 
 - `src/AirliftApp.swift` owns the app delegate, status item, popover panel, and the hide/toggle gate.
-- `src/AppModel.swift` owns UI state, permissions, capture lifecycle, streaming lifecycle, and output mute.
+- `src/AppModel.swift` owns UI state, permissions, capture lifecycle, streaming lifecycle, and output mute. `src/HiddenDevices.swift` stores hidden device ids and filters device lists.
 - `src/DeviceCapture.swift` opens a Core Audio input device IOProc. `src/AudioSources.swift` lists Audio MIDI Setup input devices.
 - `src/PCMConverter.swift` converts device audio to the engine PCM format. `src/WAVRecorder.swift` writes 16-bit PCM WAV at the capture rate and channel count. `src/RecordCLI.swift` drives the record CLI.
 - `src/AirPlayBrowser.swift` discovers AirPlay 2 speakers. `src/AirPlayFeatures.swift` parses TXT feature bits. `src/SpeakerResolver.swift` resolves a Bonjour service to IPv4.
