@@ -40,6 +40,7 @@ final class AppModel: ObservableObject {
     private let streamer = Streamer()
     private var activeResolver: SpeakerResolver?
     private var allSources: [SourceItem] = []
+    private var waitingForInput = false
     private var activeSpeaker: SpeakerDevice?
     private var retainedSpeaker: SpeakerDevice?
     private var discoveredSpeakers: [SpeakerDevice] = []
@@ -167,7 +168,7 @@ final class AppModel: ObservableObject {
             state = .idle
         }
         guard isLifting, let source = selectedSource else { return }
-        if state == .connecting, let speaker = selectedSpeaker {
+        if source.inputChannels == 0 || state == .connecting, let speaker = selectedSpeaker {
             startStreaming(source: source, speaker: speaker)
         } else {
             rebuildCapture()
@@ -323,15 +324,38 @@ final class AppModel: ObservableObject {
         openPrivacySettings("Privacy_LocalNetwork")
     }
 
+    private func beginLiftSession(source: SourceItem, speaker: SpeakerDevice) -> Int {
+        startID += 1
+        activeResolver?.cancel()
+        activeResolver = nil
+        streamer.stop()
+        stopActiveAudio()
+
+        if muteSource {
+            outputMute.mute()
+        }
+        activeSpeaker = speaker
+        retainedSpeaker = nil
+        activeSourceName = source.name
+        state = .connecting
+        return startID
+    }
+
+    private func waitForInput(source: SourceItem, speaker: SpeakerDevice) {
+        _ = beginLiftSession(source: source, speaker: speaker)
+        waitingForInput = true
+    }
+
     private func startStreaming(source: SourceItem, speaker: SpeakerDevice) {
         connectRetryTask?.cancel()
         connectRetryTask = nil
         connectRetryCount = 0
 
-        guard source.inputChannels > 0 else {
-            handle(.sourceUnavailable("\(source.name) has no audio input"))
+        if source.inputChannels == 0 {
+            waitForInput(source: source, speaker: speaker)
             return
         }
+        waitingForInput = false
 
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
@@ -353,23 +377,9 @@ final class AppModel: ObservableObject {
     }
 
     private func beginStreaming(source: SourceItem, speaker: SpeakerDevice) {
-        startID += 1
-        let currentID = startID
         connectRetryTask?.cancel()
         connectRetryTask = nil
-
-        activeSpeaker = speaker
-        retainedSpeaker = nil
-        activeResolver?.cancel()
-        streamer.stop()
-        stopActiveAudio()
-
-        if muteSource {
-            outputMute.mute()
-        }
-        state = .connecting
-        activeSourceName = source.name
-
+        let currentID = beginLiftSession(source: source, speaker: speaker)
         let resolver = SpeakerResolver()
         activeResolver = resolver
         resolver.resolve(name: speaker.name) { [weak self] address in
@@ -477,6 +487,7 @@ final class AppModel: ObservableObject {
         }
         stopActiveAudio()
         outputMute.restore()
+        waitingForInput = false
         state = newState
         let previousSpeaker = activeSpeaker
         activeSpeaker = nil
@@ -553,7 +564,15 @@ final class AppModel: ObservableObject {
         let selectable = selectableSources(current)
         if let selected = selectedSourceID, let source = selectable.first(where: { $0.id == selected }) {
             if isLifting {
-                ensureFormatUnchanged(source)
+                if waitingForInput {
+                    if source.inputChannels > 0, let speaker = activeSpeaker {
+                        startStreaming(source: source, speaker: speaker)
+                    }
+                } else if source.inputChannels == 0 {
+                    finishActive(.failed("\(source.name) has no audio input"), stopEngine: true)
+                } else {
+                    ensureFormatUnchanged(source)
+                }
             }
             return
         }
