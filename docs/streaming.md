@@ -4,7 +4,7 @@ Airlift streams the picked source to the picked AirPlay 2 speaker through a bund
 
 ## Engine and PCM format
 
-- `cliairplay` is pinned, downloaded for both Mac architectures, checksum-verified and bundled in `Contents/Resources`. The app never reads a PATH install.
+- `cliairplay` is bundled in `Contents/Resources`. `scripts/fetch-engine.sh` pins its version and verifies the release checksum. The app never reads a PATH install.
 - The engine is `music-assistant/airplay-cli`. AirPlay 1 speakers are out of scope.
 - The engine reads raw interleaved PCM on stdin. Airlift sends one fixed stereo 16-bit format. AirPlay 2 expects a fixed rate and stereo, and one fixed format lets the engine keep playing when the source changes.
 - The converter takes the device audio and produces the engine format: mono duplicates to both channels, wider devices keep the first two channels, and other rates resample. It fades in at capture start and after sustained silence so pauses and resumes do not pop.
@@ -36,4 +36,4 @@ Airlift streams the picked source to the picked AirPlay 2 speaker through a bund
 ## Stop, quit and log
 
 - Stop sends `ACTION=STOP`, closes stdin and escalates to terminate and kill if the engine does not exit. Quit kills the engine immediately and waits, so no child stays running after quit. Replacing an engine during a speaker switch terminates the old child off the main thread.
-- Every engine line is appended with a timestamp to `~/Library/Logs/Airlift/session.log`, along with spawn, exit and command lines. The log is append-only with no rotation.
+- Every engine line is appended with a timestamp to the [session log](../README.md#diagnostics), along with spawn, exit and command lines.

@@ -510,12 +510,17 @@ final class AppModel: ObservableObject {
     }
 
     private func failActive(_ error: Error, stopEngine: Bool) {
-        if let captureError = error as? CaptureError, case .permissionDenied = captureError {
-            finishActive(.permissionDenied, stopEngine: stopEngine)
-        } else {
-            let message = (error as? CaptureError)?.message ?? error.localizedDescription
-            finishActive(.failed(message), stopEngine: stopEngine)
+        finishActive(liftingState(for: error), stopEngine: stopEngine)
+    }
+
+    private func liftingState(for error: Error) -> LiftingState {
+        if let captureError = error as? CaptureError {
+            if case .permissionDenied = captureError {
+                return .permissionDenied
+            }
+            return .failed(captureError.message)
         }
+        return .failed(error.localizedDescription)
     }
 
     private func stopActiveAudio() {
@@ -528,12 +533,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handle(_ error: CaptureError) {
-        let newState: LiftingState
-        if case .permissionDenied = error {
-            newState = .permissionDenied
-        } else {
-            newState = .failed(error.message)
-        }
+        let newState = liftingState(for: error)
         if isLifting {
             finishActive(newState, stopEngine: true)
         } else {

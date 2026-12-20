@@ -27,7 +27,7 @@ Run the checks with:
 
 Airlift appends engine activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The log has no rotation; delete it if it gets large.
 
-To write a device capture to a WAV file without streaming:
+To write a device capture to a 16-bit PCM WAV at the capture rate and channel count without streaming:
 
 ```sh
 Airlift.app/Contents/MacOS/Airlift --record out.wav --source "Device Name" --seconds 5

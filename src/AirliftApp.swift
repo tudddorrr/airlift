@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-final class PopoverPanel: NSPanel {
+class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
@@ -57,7 +57,7 @@ func clearFocus(_ panel: NSPanel) {
 final class StatusBarController: NSObject {
     private let model: AppModel
     private let statusItem: NSStatusItem
-    private let panel: PopoverPanel
+    private let panel: FloatingPanel
     private var contentHeight: CGFloat = 400
     private var resignObserver: NSObjectProtocol?
     private var aboutObserver: NSObjectProtocol?
@@ -73,7 +73,7 @@ final class StatusBarController: NSObject {
         self.model = model
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.isVisible = true
-        panel = PopoverPanel(
+        panel = FloatingPanel(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 400),
             styleMask: [.borderless],
             backing: .buffered,
