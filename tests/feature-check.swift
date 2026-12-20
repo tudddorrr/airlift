@@ -2,13 +2,6 @@ import Foundation
 
 @main
 struct FeatureCheck {
-    static func expect(_ condition: Bool, _ message: String) {
-        if !condition {
-            FileHandle.standardError.write(Data("feature check failed: \(message)\n".utf8))
-            exit(1)
-        }
-    }
-
     static func main() {
         expect(parseAirPlayFeatures("0x4A7FCA00,0x3C354BD0") == 0x3C354BD04A7FCA00, "parse two-word features")
         expect(parseAirPlayFeatures("0x1234") == 0x1234, "parse one-word features")

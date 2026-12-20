@@ -3,9 +3,8 @@ import CoreAudio
 import AudioToolbox
 
 final class DeviceCapture {
-    var onBuffer: ((Data, Float) -> Void)?
+    var onBuffer: ((Data) -> Void)?
 
-    private(set) var format: AudioStreamBasicDescription?
     private var deviceID: AudioObjectID = 0
     private var ioProcID: AudioDeviceIOProcID?
     private let queue = DispatchQueue(label: "com.tudor.airlift.device")
@@ -14,10 +13,10 @@ final class DeviceCapture {
         stop()
 
         guard source.inputChannels > 0 else {
-            throw CaptureError.sourceUnavailable("\(source.name) has no audio input.")
+            throw CaptureError.sourceUnavailable("\(source.name) has no audio input")
         }
         guard let streamFormat = DeviceCapture.inputFormat(for: source.deviceID) else {
-            throw CaptureError.osStatus("Could not read \(source.name)'s input format.")
+            throw CaptureError.osStatus("Could not read \(source.name)'s input format")
         }
         guard streamFormat.mFormatFlags & kAudioFormatFlagIsFloat != 0,
               streamFormat.mBitsPerChannel == 32,
@@ -26,19 +25,18 @@ final class DeviceCapture {
         }
 
         deviceID = source.deviceID
-        format = streamFormat
 
         var proc: AudioDeviceIOProcID?
         let status = AudioDeviceCreateIOProcIDWithBlock(&proc, source.deviceID, queue) { [weak self] _, inputData, _, _, _ in
-            self?.handleInput(inputData)
+            guard let self, let data = DeviceCapture.canonical(inputData, format: streamFormat) else { return }
+            self.onBuffer?(data)
         }
         guard status == noErr, let proc else {
             deviceID = 0
-            format = nil
             if status == kAudioHardwareIllegalOperationError {
                 throw CaptureError.permissionDenied
             }
-            throw CaptureError.osStatus("Could not open \(source.name) (\(fourCC(status))).")
+            throw CaptureError.osStatus("Could not open \(source.name) (\(fourCC(status)))")
         }
         ioProcID = proc
         return streamFormat
@@ -46,7 +44,7 @@ final class DeviceCapture {
 
     func start() throws {
         guard let proc = ioProcID, deviceID != 0 else {
-            throw CaptureError.osStatus("The audio device is not prepared.")
+            throw CaptureError.osStatus("The audio device is not prepared")
         }
         let status = AudioDeviceStart(deviceID, proc)
         guard status == noErr else {
@@ -54,7 +52,7 @@ final class DeviceCapture {
             if status == kAudioHardwareIllegalOperationError {
                 throw CaptureError.permissionDenied
             }
-            throw CaptureError.osStatus("Could not start capture (\(fourCC(status))).")
+            throw CaptureError.osStatus("Could not start capture (\(fourCC(status)))")
         }
     }
 
@@ -65,12 +63,6 @@ final class DeviceCapture {
         }
         ioProcID = nil
         deviceID = 0
-        format = nil
-    }
-
-    private func handleInput(_ inputData: UnsafePointer<AudioBufferList>) {
-        guard let format, let (data, peak) = DeviceCapture.canonical(inputData, format: format) else { return }
-        onBuffer?(data, peak)
     }
 
     static func inputFormat(for deviceID: AudioObjectID) -> AudioStreamBasicDescription? {
@@ -85,7 +77,7 @@ final class DeviceCapture {
         return status == noErr ? streamFormat : nil
     }
 
-    private static func canonical(_ inputData: UnsafePointer<AudioBufferList>, format: AudioStreamBasicDescription) -> (Data, Float)? {
+    private static func canonical(_ inputData: UnsafePointer<AudioBufferList>, format: AudioStreamBasicDescription) -> Data? {
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
         let channels = Int(format.mChannelsPerFrame)
         let bytesPerSample = 4
@@ -117,15 +109,6 @@ final class DeviceCapture {
             }
         }
 
-        let peak: Float = data.withUnsafeBytes { raw in
-            let samples = raw.bindMemory(to: Float.self)
-            var maximum: Float = 0
-            for sample in samples {
-                let value = abs(sample)
-                if value > maximum { maximum = value }
-            }
-            return maximum
-        }
-        return (data, peak)
+        return data
     }
 }

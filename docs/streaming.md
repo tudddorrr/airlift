@@ -1,48 +1,38 @@
 # Streaming
 
-Airlift streams the picked source to the picked AirPlay 2 speaker through a bundled `cliairplay` v0.5.30 child.
+Airlift streams the picked source to the picked AirPlay 2 speaker through a bundled `cliairplay` child.
 
 ## Engine and PCM format
 
-- cliairplay is pinned to v0.5.30, fetched by `scripts/fetch-engine.sh`, SHA256-checked, and bundled and signed in `Contents/Resources`. The app never reads a PATH install, so the cmdpipe contract cannot drift.
-- The engine is `music-assistant/airplay-cli`. It is the active AirPlay 2 sender with HomePod testing for control discovery, sync drift, remote commands and latency. AirPlay 1 speakers are out of scope.
-- The engine reads raw interleaved PCM on stdin. Airlift sends fixed 48 kHz stereo s16le with `--samplerate 48000 --bitdepth 16 --channels 2`.
-- cliairplay's AirPlay 2 wire formats are only 44100 or 48000 and stereo. Following each device's native rate would force an engine restart on source switches. One fixed format lets the engine keep playing when the source changes.
-- `PCMConverter` converts the device float32 stream: mono copies to both channels, more than two channels keep the first two, and other rates resample to 48 kHz with `AudioConverter`.
+- `cliairplay` is pinned, downloaded for both Mac architectures, checksum-verified and bundled in `Contents/Resources`. The app never reads a PATH install.
+- The engine is `music-assistant/airplay-cli`. AirPlay 1 speakers are out of scope.
+- The engine reads raw interleaved PCM on stdin. Airlift sends one fixed stereo 16-bit format. AirPlay 2 expects a fixed rate and stereo, and one fixed format lets the engine keep playing when the source changes.
+- The converter takes the device audio and produces the engine format: mono duplicates to both channels, wider devices keep the first two channels, and other rates resample. It fades in at capture start and after sustained silence so pauses and resumes do not pop.
 
 ## Routing and start
 
-- cliairplay does not discover devices. Airlift resolves the picked Bonjour service to IPv4 with `NetService` and passes the numeric IP. Passing only the `.local` hostname is rejected because cliairplay fetches `/info` and can choose a different route than Apple's sender.
-- The engine gets `--protocol airplay2 --port 7000 --timing ntp --client-name Airlift --txt <records> <ip>`. NTP works on the target network and stays off UDP 319/320. With `--timing auto`, a receiver that advertises PTP chooses PTP and binds those ports. TXT records are passed so `features`, `flags`, `model`, `osvers` and `srcvers` match Apple's sender.
-- PCM feeds stdin as soon as capture starts. When cliairplay prints `[STATUS] audio buffered_ms=`, Airlift sends `START_UNIX_MS=<now + 500 ms>` followed by `ACTION=START`. The start instant is scheduled, not immediate.
-- HomePod adds about 630 ms of fixed buffering and end-to-end latency is 1 to 2 seconds. Do not describe the stream as lip-synced for video.
+- `cliairplay` does not discover speakers. Airlift resolves the picked Bonjour service to IPv4 and passes the numeric IP. A hostname alone can route differently because the engine fetches device info and can pick another route.
+- The engine runs AirPlay 2 with NTP timing and receives the speaker's TXT records. NTP avoids relying on PTP ports, and TXT records keep the engine's route matching in line with Apple's sender.
+- PCM feeds stdin as soon as capture starts. When the engine reports connected, Airlift sets the speaker volume. After the engine also reports audio buffered, Airlift schedules `ACTION=START` for a moment just ahead. The start instant is scheduled, not immediate.
+- HomePod adds fixed buffering and end-to-end latency. Do not describe the stream as lip-synced for video.
 
 ## States and errors
 
-- Start lifting shows `Connecting…` until cliairplay prints `[STATUS] playing`, then the live waveform and Stop lifting. Stop lifting ends the stream. There is no save panel.
-- Picking another source while streaming swaps the capture and converter without restarting the engine. A format change on the selected device rebuilds capture and converter. Device removal stops the stream and shows `Failed to stream audio` with `<name> disconnected.`, then selects the first input.
+- The route strip between the source and speaker tiles stays visible in every state except Missing permissions. Idle shows static bars, connecting pulses them, and lifting shows the live waveform and plane.
+- Start lifting shows the connecting pulse until the engine reports playing, then the bars morph to the live waveform and the plane starts from the source icon. Stop lifting ends the stream and runs the stop animation.
+- Picking another source while streaming swaps the capture and converter without restarting the engine. A format change on the selected device rebuilds capture and converter. Device removal stops the stream and shows `<name> disconnected`, then selects the first input.
 - Picking another speaker restarts the stream on that speaker.
-- `[STATUS] receiver_closed` means another sender took the speaker. Airlift stops capture, restores mute, and shows `Connection lost` with `Reconnect to take the speaker back.` and Reconnect. It never reconnects automatically because that fights the other sender and loops while that user keeps the speaker.
-- A `[STATUS] error` line stops capture and shows `Failed to stream audio`. `connect_failed` maps to `Check that <speaker> is on the same network.` Other errors show the engine detail text. A blocked Local Network browser falls through to the Missing permissions card. Start lifting retries.
+- `[STATUS] receiver_closed` means another sender took the speaker. Airlift stops capture, restores mute and shows Connection lost with Reconnect. It never reconnects automatically because that fights the other sender.
+- A `[STATUS] error` line stops capture and shows Failed to stream audio. A connect failure shows network guidance, and other errors show the engine detail text. A blocked Local Network browse falls through to the Missing permissions card. Start lifting retries.
+- An engine exit without a status error maps network failure lines to network guidance. Other exits show an unexpected stream end, with the status when nonzero. Changing the source or speaker clears a failed strip until Start lifting runs again.
 
 ## Volume
 
-- Airlift owns one speaker level. It stores the last slider value in `UserDefaults` under `speakerVolume`, defaults it to 60, and sends `VOLUME=<0-100>` to the engine when it reports `[STATUS] connected` and on every change while a run is active.
-- The engine maps 0 to mute at -144 dB and 100 to 0 dB on a linear-in-dB curve. The engine does not report the receiver's current volume, so the slider shows Airlift's stored value and sets the speaker to it when the stream connects.
-- The volume row sits at the top of the Speaker section and shows whenever a speaker is selected and permissions are granted. Changes made while idle take effect when the next stream connects.
+- Airlift owns one speaker level, persists it and sends it to the engine on connect and on every change while a run is active.
+- The engine does not report the receiver's current volume, so the slider shows Airlift's stored value and applies it when the stream connects. Changes made while idle take effect on the next connection.
+- The volume row sits above the speaker list and shows whenever a speaker is selected and permissions are granted.
 
 ## Stop, quit and log
 
-- Stop sends `ACTION=STOP`, closes stdin, waits 2 seconds, then sends SIGTERM. After 2 more seconds it sends SIGKILL. Quit kills the engine immediately and waits, so `pgrep cliairplay` is empty after quit. Replacing an engine during a speaker switch terminates the old child off the main thread.
-- Every cliairplay stdout and stderr line is appended with a timestamp to `~/Library/Logs/Airlift/session.log`, along with engine spawn, exit and command lines. The log is append-only with no rotation: long runs need history, and a personal tool can delete it.
-
-## Not now
-
-- Separate Stream button, stream-plus-WAV recording, or keeping the save panel: one start path only.
-- Auto-reconnect on `receiver_closed`: fights the other sender.
-- Locking the source list while lifting or restarting the engine on every source change: switching should keep audio playing.
-- Following device rate and channels: AirPlay 2 wire formats are 44100 or 48000 stereo.
-- Hostname-only routing or protocol auto: IP plus TXT with forced AP2/NTP avoids route surprises and PTP ports.
-- Overwriting or rotating `session.log`: append-only is enough for diagnosis.
-- Committing the engine binary or reading it from PATH: the SHA-checked fetch keeps the repo small and the engine version fixed.
-- Immediate SIGTERM on stop, never force-killing, or leaving cleanup to the OS on quit: each leaves the speaker or child in the wrong state.
+- Stop sends `ACTION=STOP`, closes stdin and escalates to terminate and kill if the engine does not exit. Quit kills the engine immediately and waits, so no child stays running after quit. Replacing an engine during a speaker switch terminates the old child off the main thread.
+- Every engine line is appended with a timestamp to `~/Library/Logs/Airlift/session.log`, along with spawn, exit and command lines. The log is append-only with no rotation.

@@ -1,13 +1,11 @@
 import Foundation
 import CoreAudio
-import AudioToolbox
 
 struct SourceItem: Identifiable, Equatable {
     let id: String
     let name: String
     let deviceID: AudioObjectID
     let inputChannels: Int
-    let outputChannels: Int
     let transportType: UInt32
 }
 
@@ -19,11 +17,11 @@ enum SourceError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noDevices:
-            return "No audio devices found."
+            return "No audio devices found"
         case .deviceNotFound(let name):
-            return "Audio device \(name) was not found."
+            return "Audio device \(name) was not found"
         case .noAudioInput(let name):
-            return "\(name) has no audio input."
+            return "\(name) has no audio input"
         }
     }
 }
@@ -87,8 +85,8 @@ enum AudioSourceCatalog {
         return status == noErr ? ids : []
     }
 
-    static func currentSources() -> [SourceItem] {
-        let items = deviceIDs().compactMap { id -> SourceItem? in
+    private static func allDevices() -> [SourceItem] {
+        deviceIDs().compactMap { id -> SourceItem? in
             guard let name = stringProperty(id, kAudioObjectPropertyName), !name.isEmpty else { return nil }
             let uid = stringProperty(id, kAudioDevicePropertyDeviceUID) ?? "device-\(id)"
             return SourceItem(
@@ -96,17 +94,17 @@ enum AudioSourceCatalog {
                 name: name,
                 deviceID: id,
                 inputChannels: channelCount(id, scope: kAudioObjectPropertyScopeInput),
-                outputChannels: channelCount(id, scope: kAudioObjectPropertyScopeOutput),
                 transportType: uint32Property(id, kAudioDevicePropertyTransportType)
             )
         }
-        let inputs = items.filter { $0.inputChannels > 0 }
-        let others = items.filter { $0.inputChannels == 0 }
-        return inputs + others
+    }
+
+    static func currentSources() -> [SourceItem] {
+        allDevices().filter { $0.inputChannels > 0 }
     }
 
     static func resolveSource(query: String?) -> Result<SourceItem, SourceError> {
-        let sources = currentSources()
+        let sources = allDevices()
         guard !sources.isEmpty else { return .failure(.noDevices) }
 
         let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

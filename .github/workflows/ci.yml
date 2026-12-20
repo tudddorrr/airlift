@@ -10,6 +10,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run checks
-        env:
-          SKIP_CAPTURE: "1"
         run: ./tests/check.sh

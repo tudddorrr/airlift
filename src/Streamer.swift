@@ -14,7 +14,7 @@ enum StreamerError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .engineMissing:
-            return "The streaming engine is missing."
+            return "The streaming engine is missing"
         case .setupFailed(let message):
             return message
         }
@@ -44,14 +44,14 @@ final class Streamer {
         do {
             try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         } catch {
-            throw StreamerError.setupFailed("Could not prepare the streaming engine.")
+            throw StreamerError.setupFailed("Could not prepare the streaming engine")
         }
 
         let fifoPath = directory + "/cmdpipe"
         unlink(fifoPath)
         guard mkfifo(fifoPath, 0o600) == 0 else {
             try? FileManager.default.removeItem(atPath: directory)
-            throw StreamerError.setupFailed("Could not prepare the streaming engine.")
+            throw StreamerError.setupFailed("Could not prepare the streaming engine")
         }
 
         var arguments = [
@@ -60,7 +60,7 @@ final class Streamer {
             "--cmdpipe", fifoPath,
             "--timing", "ntp",
             "--client-name", "Airlift",
-            "--samplerate", "48000",
+            "--samplerate", "\(StreamFormat.sampleRate)",
             "--bitdepth", "16",
             "--channels", "2",
         ]
@@ -104,7 +104,7 @@ final class Streamer {
             try process.run()
         } catch {
             try? FileManager.default.removeItem(atPath: directory)
-            throw StreamerError.setupFailed("Could not launch the streaming engine.")
+            throw StreamerError.setupFailed("Could not launch the streaming engine")
         }
 
         currentRun = run
@@ -130,8 +130,7 @@ final class Streamer {
     func setVolume(_ volume: Int) {
         guard let run = currentRun, !run.stopRequested, !run.receiverClosed, !run.failureReported else { return }
         run.volume = volume
-        run.cmdPipe.send("VOLUME=\(volume)\n")
-        log.write("cmd: VOLUME=\(volume)")
+        sendVolume(run: run)
     }
 
     func stop() {
@@ -167,11 +166,7 @@ final class Streamer {
         let process = run.process
         if process.isRunning {
             process.terminate()
-            Streamer.waitForExit(process, seconds: 2.0)
-            if process.isRunning {
-                Darwin.kill(process.processIdentifier, SIGKILL)
-                Streamer.waitForExit(process, seconds: 1.0)
-            }
+            Streamer.waitForTermination(process)
         }
         log.write("cliairplay exited status=\(process.isRunning ? "killed" : "\(process.terminationStatus)")")
         try? FileManager.default.removeItem(atPath: run.tempDir)
@@ -192,11 +187,7 @@ final class Streamer {
         }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             if process.isRunning {
-                Streamer.waitForExit(process, seconds: 2.0)
-                if process.isRunning {
-                    Darwin.kill(process.processIdentifier, SIGKILL)
-                    Streamer.waitForExit(process, seconds: 1.0)
-                }
+                Streamer.waitForTermination(process)
             }
             self?.log.write("cliairplay exited status=\(process.isRunning ? "killed" : "\(process.terminationStatus)")")
             try? FileManager.default.removeItem(atPath: run.tempDir)
@@ -207,6 +198,14 @@ final class Streamer {
         let deadline = Date().addingTimeInterval(seconds)
         while process.isRunning, Date() < deadline {
             usleep(50_000)
+        }
+    }
+
+    private static func waitForTermination(_ process: Process) {
+        waitForExit(process, seconds: 2.0)
+        if process.isRunning {
+            Darwin.kill(process.processIdentifier, SIGKILL)
+            waitForExit(process, seconds: 1.0)
         }
     }
 
@@ -224,10 +223,11 @@ final class Streamer {
             return
         }
 
-        run.failureReported = true
-        let message = run.process.terminationStatus == 0
-            ? "The stream ended unexpectedly."
-            : "The stream ended unexpectedly (status \(run.process.terminationStatus))."
+        let message = Streamer.exitMessage(
+            status: run.process.terminationStatus,
+            speakerName: run.speakerName,
+            networkFailure: run.networkFailure.isSet
+        )
         onEvent?(.failed(message))
     }
 
@@ -264,6 +264,9 @@ final class Streamer {
 
     private func receiveLine(tag: String, line: String, run: EngineRun) {
         let clean = line.hasSuffix("\r") ? String(line.dropLast()) : line
+        if Streamer.isNetworkFailure(clean) {
+            run.networkFailure.set()
+        }
         log.write("\(tag): \(clean)")
         DispatchQueue.main.async { [weak self] in
             self?.handleLine(clean, run: run)
@@ -274,9 +277,15 @@ final class Streamer {
         guard currentRun === run, !run.stopRequested else { return }
 
         if line.contains("[STATUS] audio buffered_ms=") {
-            sendStart(run: run)
+            run.audioBuffered = true
+            startIfReady(run)
         } else if line.contains("[STATUS] connected") {
-            sendVolume(run: run)
+            run.connected = true
+            if !run.volumeSent {
+                run.volumeSent = true
+                sendVolume(run: run)
+            }
+            startIfReady(run)
         } else if line.contains("[STATUS] playing") {
             if !run.playingReported {
                 run.playingReported = true
@@ -299,6 +308,11 @@ final class Streamer {
         }
     }
 
+    private func startIfReady(_ run: EngineRun) {
+        guard run.audioBuffered, run.connected else { return }
+        sendStart(run: run)
+    }
+
     private func sendStart(run: EngineRun) {
         guard !run.startSent else { return }
         run.startSent = true
@@ -312,6 +326,22 @@ final class Streamer {
         log.write("cmd: VOLUME=\(run.volume)")
     }
 
+    static func isNetworkFailure(_ line: String) -> Bool {
+        let lower = line.lowercased()
+        return lower.contains("no route to host")
+            || lower.contains("network is unreachable")
+            || lower.contains("host is down")
+    }
+
+    static func exitMessage(status: Int32, speakerName: String, networkFailure: Bool) -> String {
+        if networkFailure {
+            return "Check that \(speakerName) is on the same network"
+        }
+        return status == 0
+            ? "The stream ended unexpectedly"
+            : "The stream ended unexpectedly (status \(status))"
+    }
+
     static func failureMessage(for line: String, speakerName: String) -> String {
         var code: String?
         if let range = line.range(of: "code=") {
@@ -319,7 +349,7 @@ final class Streamer {
             code = String(rest.prefix { !$0.isWhitespace })
         }
         if code == "connect_failed" {
-            return "Check that \(speakerName) is on the same network."
+            return "Check that \(speakerName) is on the same network"
         }
         if let start = line.range(of: "detail=\"") {
             let rest = line[start.upperBound...]
@@ -330,7 +360,7 @@ final class Streamer {
                 }
             }
         }
-        return "The stream failed."
+        return "The stream failed"
     }
 }
 
@@ -341,11 +371,15 @@ private final class EngineRun {
     let cmdPipe: CmdPipe
     let stdin: StdinWriter
     var volume: Int
+    var audioBuffered = false
+    var connected = false
+    var volumeSent = false
     var startSent = false
     var playingReported = false
     var stopRequested = false
     var receiverClosed = false
     var failureReported = false
+    let networkFailure = Flag()
 
     init(
         speakerName: String,

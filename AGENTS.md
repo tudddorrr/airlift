@@ -1,39 +1,46 @@
 # Airlift
 
-A native macOS menu bar app that captures one Audio MIDI Setup input device, discovers AirPlay 2 speakers with NWBrowser, and streams the capture to the picked speaker through bundled `cliairplay` v0.5.30. The `--record` CLI still writes WAV for capture checks.
+A native macOS menu bar app that captures one Audio MIDI Setup input device, discovers AirPlay 2 speakers on the local network, and streams the capture to the picked speaker through bundled `cliairplay`. The `--record` CLI writes WAV for capture diagnostics.
 
 ## Commands
 
-- `./build.sh` builds and signs `Airlift.app`. It runs `./scripts/fetch-engine.sh` when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both. `build.sh` lists Swift files explicitly.
-- `./scripts/fetch-engine.sh` downloads pinned `cliairplay` v0.5.30 for the current architecture, checks its SHA256, and runs `--check`.
-- `./tests/check.sh` builds the app, runs the feature-bit, PCM, stream error and toggle checks, records 3 seconds from the default input device, and checks the WAV with `afinfo`. It needs Microphone permission for the terminal host. Set `SKIP_CAPTURE=1` to skip the recording. CI runs with `SKIP_CAPTURE=1`.
+- `./build.sh` builds and signs `Airlift.app`. It fetches the engine when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both. `build.sh` lists Swift files explicitly.
+- `./scripts/fetch-engine.sh` downloads the pinned `cliairplay` for both Mac architectures, checks its SHA256, and runs `--check`.
+- `./tests/check.sh` builds the app, runs the feature-bit, PCM, stream error, speaker and toggle checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
+- `Airlift.app/Contents/MacOS/Airlift --record <out.wav> [--source <name>] [--seconds <n>] [--mute]` writes a 16-bit PCM WAV at the capture rate and channel count for capture diagnostics. `--help` lists the options. It needs Microphone permission for the terminal host.
 - `open Airlift.app` launches the menu bar app. Quit comes from the header menu.
 
 ## File map
 
 - `src/AirliftApp.swift` owns the app delegate, status item, popover panel, and the hide/toggle gate.
 - `src/AppModel.swift` owns UI state, permissions, capture lifecycle, streaming lifecycle, and output mute.
-- `src/DeviceCapture.swift` opens a Core Audio input device IOProc. `src/AudioSources.swift` lists devices from `kAudioHardwarePropertyDevices`.
-- `src/PCMConverter.swift` converts device float32 audio to 48 kHz stereo s16le. `src/WAVRecorder.swift` writes 16-bit PCM WAV at the device rate and channels. `src/RecordCLI.swift` drives the record CLI.
-- `src/AirPlayBrowser.swift` discovers `_airplay._tcp` speakers. `src/AirPlayFeatures.swift` parses TXT feature bits. `src/SpeakerResolver.swift` resolves a Bonjour service to IPv4.
+- `src/DeviceCapture.swift` opens a Core Audio input device IOProc. `src/AudioSources.swift` lists Audio MIDI Setup input devices.
+- `src/PCMConverter.swift` converts device audio to the engine PCM format. `src/WAVRecorder.swift` writes 16-bit PCM WAV at the capture rate and channel count. `src/RecordCLI.swift` drives the record CLI.
+- `src/AirPlayBrowser.swift` discovers AirPlay 2 speakers. `src/AirPlayFeatures.swift` parses TXT feature bits. `src/SpeakerResolver.swift` resolves a Bonjour service to IPv4.
 - `src/Streamer.swift` spawns `cliairplay`, writes PCM to stdin, drives the cmdpipe FIFO, collects status and errors, and appends `~/Library/Logs/Airlift/session.log`.
-- `src/PopoverView.swift` holds the SwiftUI popover, `Palette`, `FontRamp`, lifting bar, connecting strip, warning strips, and buttons.
-- Other files: `src/main.swift`, `src/OutputMute.swift`, `src/Support.swift`, `src/Info.plist`, `scripts/fetch-engine.sh`.
+- `src/Theme.swift` holds `Palette` and `FontRamp`. `src/PopoverView.swift` holds the SwiftUI popover, buttons, warning strips and connecting strip. `src/LiftRouteView.swift` draws the lifting route and plane. `src/MarqueeText.swift` scrolls truncated names.
+- `src/AboutPanel.swift` holds the About dialog controller and view.
+- `src/StartAtLogin.swift` reads and changes the app's login item.
+- `src/AppIcon.svg` is the source for the generated `AppIcon.icns`. `src/menubar/*.svg` are the sources for the generated template status icons.
+- `src/Airlift.entitlements` carries the audio input entitlement for hardened runtime signing.
+- `scripts/release.sh` builds, notarizes, staples, verifies, tags and publishes a release. It needs a Developer ID Application certificate and a notarytool keychain profile or `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID` and `NOTARY_PASSWORD`.
+- Other files: `src/main.swift`, `src/OutputMute.swift`, `src/Support.swift`, `src/Info.plist`, `scripts/fetch-engine.sh`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`.
 - `Airlift.app/` and `vendor/` are generated and ignored. Do not edit them.
-- Docs: `DESIGN.md` holds tokens, layout, states and copy. `docs/capture-and-discovery.md` covers sources, discovery, permissions, mute and the record CLI. `docs/streaming.md` covers the engine contract, PCM format, routing, states, stop and logs. `PLAN.md` is the original phase plan and is superseded where it disagrees with these.
+- Docs: `DESIGN.md` holds tokens and design guidance. `docs/capture-and-discovery.md` covers sources, discovery, permissions, mute and the record CLI. `docs/streaming.md` covers the engine contract, routing, states, stop and logs.
 
 ## Rules for changes
 
+- Design first: if you have access to designs, you should update them first and wait for sign-off. Keep all relevant designs up to date and consistent with the actual product.
 - Keep sources as Audio MIDI Setup devices only. Do not add app or System Audio capture through Core Audio process taps.
-- Keep streaming format, engine flags, routing and stop behavior aligned with `docs/streaming.md`. Keep capture and permission behavior aligned with `docs/capture-and-discovery.md`.
-- Keep colors and type on `Palette` and `FontRamp` in `src/PopoverView.swift`. Follow system light and dark mode.
+- Keep streaming behavior aligned with `docs/streaming.md`. Keep capture and permission behavior aligned with `docs/capture-and-discovery.md`.
+- Keep colors and type on `Palette` and `FontRamp` in `src/Theme.swift`. Follow system light and dark mode.
 - Keep permissions aligned with `src/Info.plist`. The app owns the Local Network grant for its `cliairplay` child.
-- Keep `cliairplay` pinned to v0.5.30 and bundled in `Contents/Resources`. Verify `--help` and the cmdpipe contract before changing version or flags. Never read a PATH `cliairplay`.
-- Quit and stop must leave no `cliairplay` running and restore output mute. Check `pgrep cliairplay` after quit.
+- Keep `cliairplay` pinned to the version in `scripts/fetch-engine.sh` and bundled in `Contents/Resources`. Verify `--help` and the cmdpipe contract before changing version or flags. Never read a PATH `cliairplay`.
+- Quit and stop must leave no `cliairplay` running and restore output mute.
 - Update the matching doc when behavior, tokens, permissions or states change. Update `build.sh` and `tests/check.sh` when adding files or checks.
 
 ## Testing notes
 
-- Run `--record` checks from the terminal host with Microphone permission. Test app permissions with `open Airlift.app` so macOS attributes the prompt to the app bundle.
-- A rebuild resets the app bundle's Local Network grant. Direct binary launches inherit the terminal host's grant and hide permission bugs, so test Local Network from `open Airlift.app`.
-- Live speaker streaming needs the HomePod on the same network. Use a silent PCM harness to verify resolution, start, stop and `pgrep cliairplay` without making noise.
+- The CLI uses the terminal host's Microphone permission. Test app permissions with `open Airlift.app` so macOS attributes prompts to the app bundle.
+- For audio bugs, isolate capture with `--record`, then read `session.log` for engine behavior.
+- Streaming checks need a speaker on the same network. Use a silent PCM harness when you need to test connect and stop without output.

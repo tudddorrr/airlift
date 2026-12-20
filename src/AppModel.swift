@@ -2,7 +2,6 @@ import Foundation
 import AppKit
 import AVFoundation
 import Combine
-import SwiftUI
 
 enum LiftingState: Equatable {
     case idle
@@ -23,23 +22,30 @@ final class AppModel: ObservableObject {
     @Published private(set) var speakersSettled = false
     @Published private(set) var localNetworkBlocked = false
     @Published private(set) var muteSource = true
+    @Published private(set) var startAtLogin = false
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
-    @Published private(set) var level: CGFloat = 0
+    @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
+
+    private static let waveformPointCount = 128
 
     private let capture = DeviceCapture()
     private let outputMute = OutputMute()
+    private let loginItem = StartAtLogin()
     private let browser = AirPlayBrowser()
     private let streamer = Streamer()
     private var activeResolver: SpeakerResolver?
+    private var activeSpeaker: SpeakerDevice?
+    private var retainedSpeaker: SpeakerDevice?
+    private var discoveredSpeakers: [SpeakerDevice] = []
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
     private var startID = 0
     private var sourceTimer: Timer?
-    private var levelTimer: Timer?
+    private var waveformTimer: Timer?
     private var activationObserver: NSObjectProtocol?
-    private let peakLock = NSLock()
-    private var pendingPeak: Float = 0
+    private let waveformLock = NSLock()
+    private var waveformRing = Array(repeating: Float(0), count: AppModel.waveformPointCount)
     private var started = false
 
     var isLifting: Bool {
@@ -52,8 +58,7 @@ final class AppModel: ObservableObject {
     }
 
     var microphonePermissionMissing: Bool {
-        if case .permissionDenied = state { return true }
-        return false
+        state == .permissionDenied
     }
 
     var permissionsMissing: Bool {
@@ -77,6 +82,7 @@ final class AppModel: ObservableObject {
     }
 
     private init() {
+        startAtLogin = loginItem.isEnabled
         if let stored = UserDefaults.standard.object(forKey: "speakerVolume") as? Int {
             speakerVolume = min(100, max(0, stored))
         }
@@ -125,8 +131,8 @@ final class AppModel: ObservableObject {
         activeResolver = nil
         capture.stop()
         capture.onBuffer = nil
-        stopLevelTimer()
-        level = 0
+        stopWaveformTimer()
+        resetWaveform()
         streamer.kill()
         outputMute.restore()
     }
@@ -140,6 +146,9 @@ final class AppModel: ObservableObject {
     func selectSource(_ id: String) {
         guard selectedSourceID != id else { return }
         selectedSourceID = id
+        if case .failed = state {
+            state = .idle
+        }
         guard isLifting, let source = selectedSource else { return }
         if state == .connecting, let speaker = selectedSpeaker {
             startStreaming(source: source, speaker: speaker)
@@ -151,6 +160,13 @@ final class AppModel: ObservableObject {
     func selectSpeaker(_ id: String) {
         guard selectedSpeakerID != id else { return }
         selectedSpeakerID = id
+        if let retained = retainedSpeaker, retained.id != id {
+            retainedSpeaker = nil
+            speakers = speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting, retained: nil)
+        }
+        if case .failed = state {
+            state = .idle
+        }
         if isLifting, let source = selectedSource, let speaker = selectedSpeaker {
             startStreaming(source: source, speaker: speaker)
         }
@@ -168,6 +184,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func setStartAtLogin(_ on: Bool) {
+        guard startAtLogin != on else { return }
+        do {
+            try loginItem.set(on)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = on ? "Couldn't turn on Start at login" : "Couldn't turn off Start at login"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        startAtLogin = loginItem.isEnabled
+    }
+
     func setVolume(_ value: Int) {
         let clamped = min(100, max(0, value))
         guard speakerVolume != clamped else { return }
@@ -178,13 +207,15 @@ final class AppModel: ObservableObject {
 
     func beginLifting() {
         guard !isLifting else { return }
-        refreshSources()
-        guard let source = selectedSource, let speaker = selectedSpeaker else { return }
-        startStreaming(source: source, speaker: speaker)
+        startLiftingFromSelection()
     }
 
     func reconnect() {
         guard case .connectionLost = state else { return }
+        startLiftingFromSelection()
+    }
+
+    private func startLiftingFromSelection() {
         refreshSources()
         guard let source = selectedSource, let speaker = selectedSpeaker else { return }
         startStreaming(source: source, speaker: speaker)
@@ -196,12 +227,22 @@ final class AppModel: ObservableObject {
     }
 
     func openSystemSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone") {
+        openPrivacySettings("Privacy_Microphone")
+    }
+
+    private func openPrivacySettings(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)") {
             NSWorkspace.shared.open(url)
         }
     }
 
     func refreshPermissionState() {
+        startAtLogin = loginItem.isEnabled
+        if !isLifting,
+           let selected = selectedSpeakerID,
+           !discoveredSpeakers.contains(where: { $0.id == selected }) {
+            browser.start()
+        }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             if case .permissionDenied = state {
@@ -224,14 +265,12 @@ final class AppModel: ObservableObject {
     }
 
     func openLocalNetworkSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork") {
-            NSWorkspace.shared.open(url)
-        }
+        openPrivacySettings("Privacy_LocalNetwork")
     }
 
     private func startStreaming(source: SourceItem, speaker: SpeakerDevice) {
         guard source.inputChannels > 0 else {
-            handle(.sourceUnavailable("\(source.name) has no audio input."))
+            handle(.sourceUnavailable("\(source.name) has no audio input"))
             return
         }
 
@@ -258,6 +297,8 @@ final class AppModel: ObservableObject {
         startID += 1
         let currentID = startID
 
+        activeSpeaker = speaker
+        retainedSpeaker = nil
         activeResolver?.cancel()
         streamer.stop()
         stopActiveAudio()
@@ -270,14 +311,13 @@ final class AppModel: ObservableObject {
 
         let resolver = SpeakerResolver()
         activeResolver = resolver
-        resolver.resolve(name: speaker.name) { [weak self] result in
+        resolver.resolve(name: speaker.name) { [weak self] address in
             guard let self, self.startID == currentID else { return }
             self.activeResolver = nil
-            switch result {
-            case .success(let ip):
+            if let ip = address {
                 self.launchEngine(source: source, speaker: speaker, ip: ip, startID: currentID)
-            case .failure:
-                self.finishActive(.failed("Could not find \(speaker.name) on the network."))
+            } else {
+                self.finishActive(.failed("Could not find \(speaker.name) on the network"))
             }
         }
     }
@@ -305,18 +345,24 @@ final class AppModel: ObservableObject {
 
     private func attachCapture(source: SourceItem) throws {
         let format = try capture.prepare(source: source)
-        let converter = try PCMConverter(format: format)
+        let converter = try PCMConverter(
+            format: format,
+            fadeInFrames: Int(PCMConverter.outputRate * 0.05)
+        )
         captureFormat = format
         activeSourceName = source.name
-        capture.onBuffer = { [weak self] data, peak in
+        let sampleRate = format.mSampleRate
+        let channels = Int(format.mChannelsPerFrame)
+        capture.onBuffer = { [weak self] data in
             guard let self else { return }
             if let pcm = converter.convert(data), !pcm.isEmpty {
                 self.streamer.writePCM(pcm)
             }
-            self.capturePeak(peak)
+            self.captureWaveform(data, channels: channels, sampleRate: sampleRate)
         }
+        resetWaveform()
         try capture.start()
-        startLevelTimer()
+        startWaveformTimer()
     }
 
     private func handleStreamerEvent(_ event: StreamerEvent) {
@@ -346,6 +392,13 @@ final class AppModel: ObservableObject {
         stopActiveAudio()
         outputMute.restore()
         state = newState
+        let previousSpeaker = activeSpeaker
+        activeSpeaker = nil
+        if let previousSpeaker, !discoveredSpeakers.contains(where: { $0.id == previousSpeaker.id }) {
+            retainedSpeaker = previousSpeaker
+            browser.start()
+        }
+        speakers = speakerList(discovered: discoveredSpeakers, active: nil, isLifting: false, retained: retainedSpeaker)
     }
 
     private func failActive(_ error: Error, stopEngine: Bool) {
@@ -362,11 +415,7 @@ final class AppModel: ObservableObject {
         capture.onBuffer = nil
         captureFormat = nil
         activeSourceName = nil
-        stopLevelTimer()
-        level = 0
-        peakLock.lock()
-        pendingPeak = 0
-        peakLock.unlock()
+        stopWaveformTimer()
     }
 
     private func handle(_ error: CaptureError) {
@@ -398,11 +447,11 @@ final class AppModel: ObservableObject {
 
         if isLifting {
             let name = activeSourceName ?? "The source"
-            finishActive(.failed("\(name) disconnected."), stopEngine: true)
+            finishActive(.failed("\(name) disconnected"), stopEngine: true)
         }
 
-        let firstInput = current.first { $0.inputChannels > 0 }
-        selectedSourceID = (firstInput ?? current.first)?.id
+        let firstInput = current.first
+        selectedSourceID = firstInput?.id
     }
 
     private func ensureFormatUnchanged(_ source: SourceItem) {
@@ -420,43 +469,99 @@ final class AppModel: ObservableObject {
     }
 
     private func applySpeakers(_ devices: [SpeakerDevice], settled: Bool) {
-        speakers = devices
+        let selected = selectedSpeaker
+        let nextRetained = retentionAfterDiscovery(
+            selected: selected,
+            currentRetained: retainedSpeaker,
+            discovered: devices
+        )
+        if let nextRetained {
+            if nextRetained.id != retainedSpeaker?.id {
+                retainedSpeaker = nextRetained
+                DispatchQueue.main.async { [weak self] in self?.browser.start() }
+            }
+        } else if retainedSpeaker != nil {
+            retainedSpeaker = nil
+        }
+        discoveredSpeakers = devices
+        speakers = speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting, retained: retainedSpeaker)
         speakersSettled = settled
-        if let selected = selectedSpeakerID, devices.contains(where: { $0.id == selected }) {
+        if let selected = selectedSpeakerID, speakers.contains(where: { $0.id == selected }) {
             return
         }
         if isLifting { return }
-        selectedSpeakerID = devices.first?.id
+        selectedSpeakerID = speakers.first?.id
     }
 
-    private func startLevelTimer() {
-        stopLevelTimer()
-        let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
-            self?.flushLevel()
+    private func startWaveformTimer() {
+        stopWaveformTimer()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.flushWaveform()
         }
         RunLoop.main.add(timer, forMode: .common)
-        levelTimer = timer
+        waveformTimer = timer
     }
 
-    private func stopLevelTimer() {
-        levelTimer?.invalidate()
-        levelTimer = nil
+    private func stopWaveformTimer() {
+        waveformTimer?.invalidate()
+        waveformTimer = nil
     }
 
-    private func capturePeak(_ peak: Float) {
-        peakLock.lock()
-        if peak > pendingPeak {
-            pendingPeak = peak
+    private func resetWaveform() {
+        waveformLock.lock()
+        waveformRing = Array(repeating: 0, count: Self.waveformPointCount)
+        waveformLock.unlock()
+        waveform = Array(repeating: 0, count: Self.waveformPointCount)
+    }
+
+    private func captureWaveform(_ data: Data, channels: Int, sampleRate: Double) {
+        guard channels > 0, sampleRate > 0 else { return }
+
+        let buckets = data.withUnsafeBytes { raw -> [Float] in
+            let samples = raw.bindMemory(to: Float.self)
+            let frames = samples.count / channels
+            guard frames > 0 else { return [] }
+
+            let bucketCount = max(1, Int((Double(frames) / sampleRate / 0.01).rounded()))
+            var values: [Float] = []
+            values.reserveCapacity(bucketCount)
+
+            for bucket in 0..<bucketCount {
+                let start = bucket * frames / bucketCount
+                let end = (bucket + 1) * frames / bucketCount
+                var sumSquares: Float = 0
+
+                for frame in start..<end {
+                    let base = frame * channels
+                    var sum: Float = 0
+                    for channel in 0..<channels {
+                        sum += samples[base + channel]
+                    }
+                    let value = sum / Float(channels)
+                    sumSquares += value * value
+                }
+                let count = max(1, end - start)
+                values.append(sqrt(sumSquares / Float(count)))
+            }
+            return values
         }
-        peakLock.unlock()
+
+        guard !buckets.isEmpty else { return }
+        waveformLock.lock()
+        if buckets.count >= waveformRing.count {
+            waveformRing = Array(buckets.suffix(waveformRing.count))
+        } else {
+            waveformRing.removeFirst(buckets.count)
+            waveformRing.append(contentsOf: buckets)
+        }
+        waveformLock.unlock()
     }
 
-    private func flushLevel() {
-        peakLock.lock()
-        let peak = pendingPeak
-        pendingPeak = 0
-        peakLock.unlock()
+    private func flushWaveform() {
+        waveformLock.lock()
+        let samples = waveformRing
+        waveformLock.unlock()
 
-        level = CGFloat(sqrt(min(1.0, max(0.0, Double(peak)))))
+        waveform = samples.map { CGFloat($0) }
     }
 }

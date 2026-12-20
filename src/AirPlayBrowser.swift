@@ -21,6 +21,31 @@ extension SpeakerDevice {
     }
 }
 
+func speakerList(discovered: [SpeakerDevice], active: SpeakerDevice?, isLifting: Bool, retained: SpeakerDevice? = nil) -> [SpeakerDevice] {
+    let extra = isLifting ? active : retained
+    guard let extra, !discovered.contains(where: { $0.id == extra.id }) else {
+        return discovered
+    }
+    var merged = discovered
+    merged.append(extra)
+    merged.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    return merged
+}
+
+func retentionAfterDiscovery(
+    selected: SpeakerDevice?,
+    currentRetained: SpeakerDevice?,
+    discovered: [SpeakerDevice]
+) -> SpeakerDevice? {
+    if let selected, !discovered.contains(where: { $0.id == selected.id }) {
+        return selected
+    }
+    if let currentRetained, !discovered.contains(where: { $0.id == currentRetained.id }) {
+        return currentRetained
+    }
+    return nil
+}
+
 final class AirPlayBrowser {
     var onUpdate: (([SpeakerDevice], Bool) -> Void)?
     var onNetworkBlocked: ((Bool) -> Void)?
@@ -29,7 +54,19 @@ final class AirPlayBrowser {
     private var settleWork: DispatchWorkItem?
     private var settled = false
     private var latest: [SpeakerDevice] = []
-    private let localServiceName = Host.current().localizedName
+    private let localServiceNames: Set<String> = {
+        var names = Set<String>()
+        if let localized = Host.current().localizedName {
+            names.insert(localized.lowercased())
+        }
+        let hostName = ProcessInfo.processInfo.hostName.lowercased()
+        names.insert(hostName)
+        if hostName.hasSuffix(".local") {
+            names.insert(String(hostName.dropLast(6)))
+        }
+        return names
+    }()
+    private var localDeviceIDs = Set<String>()
 
     func start() {
         stop()
@@ -89,12 +126,14 @@ final class AirPlayBrowser {
                 name = txt["name"] ?? "AirPlay speaker"
             }
 
-            if let localServiceName,
-               name.localizedCaseInsensitiveCompare(localServiceName) == .orderedSame {
+            let id = txt["deviceid"] ?? name
+            if localServiceNames.contains(name.lowercased()) {
+                localDeviceIDs.insert(id)
                 continue
             }
-
-            let id = txt["deviceid"] ?? name
+            if localDeviceIDs.contains(id) {
+                continue
+            }
             guard seen.insert(id).inserted else { continue }
 
             devices.append(SpeakerDevice(id: id, name: name, model: txt["model"] ?? "", txt: txt))
