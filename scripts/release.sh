@@ -26,6 +26,9 @@ fi
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 
+DMG="$DIST/Airlift-$VERSION.dmg"
+STABLE_DMG="$DIST/Airlift.dmg"
+
 SIGN_ID="$SIGN_ID" ./scripts/build.sh
 
 AUTH=(--keychain-profile "${NOTARY_PROFILE:-airlift}")
@@ -33,22 +36,31 @@ if [ -n "${NOTARY_APPLE_ID:-}" ] && [ -n "${NOTARY_TEAM_ID:-}" ] && [ -n "${NOTA
   AUTH=(--apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD")
 fi
 
-SUBMIT_ZIP="$DIST/Airlift-$VERSION-submit.zip"
-RELEASE_ZIP="$DIST/Airlift-$VERSION.zip"
-STABLE_ZIP="$DIST/Airlift.zip"
-ditto -c -k --keepParent Airlift.app "$SUBMIT_ZIP"
+APP_ZIP="$DIST/Airlift-$VERSION-app.zip"
+ditto -c -k --keepParent Airlift.app "$APP_ZIP"
 
-xcrun notarytool submit "$SUBMIT_ZIP" "${AUTH[@]}" --wait
+xcrun notarytool submit "$APP_ZIP" "${AUTH[@]}" --wait
 xcrun stapler staple Airlift.app
 spctl -a -vv Airlift.app
 codesign --verify --deep --strict --verbose=2 Airlift.app
+rm -f "$APP_ZIP"
 
-ditto -c -k --keepParent Airlift.app "$RELEASE_ZIP"
-cp "$RELEASE_ZIP" "$STABLE_ZIP"
-rm -f "$SUBMIT_ZIP"
+STAGE="$(mktemp -d)"
+cp -R Airlift.app "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname "Airlift $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+rm -rf "$STAGE"
+
+codesign --sign "$SIGN_ID" --timestamp "$DMG"
+
+xcrun notarytool submit "$DMG" "${AUTH[@]}" --wait
+xcrun stapler staple "$DMG"
+spctl -a -vv -t open --context context:primary-signature "$DMG"
+
+cp "$DMG" "$STABLE_DMG"
 
 git tag "$TAG"
 git push origin "$TAG"
-gh release create "$TAG" "$RELEASE_ZIP" "$STABLE_ZIP" \
+gh release create "$TAG" "$DMG" "$STABLE_DMG" \
   --title "Airlift $VERSION" \
-  --notes "Airlift $VERSION for Apple Silicon and Intel Macs. Download the zip, open it, and drag Airlift.app to Applications. Airlift is licensed under GPL-3.0; see LICENSE and THIRD_PARTY_NOTICES.md in the repository."
+  --notes "Airlift $VERSION for Apple Silicon and Intel Macs. Download the DMG, open it, and drag Airlift.app to Applications. Airlift is licensed under GPL-3.0; see LICENSE and THIRD_PARTY_NOTICES.md in the repository."

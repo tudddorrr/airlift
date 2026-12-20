@@ -4,11 +4,9 @@ Airlift sends one audio input device from Audio MIDI Setup to an AirPlay 2 speak
 
 ## Install
 
-1. Download the latest `Airlift.zip` from [Releases](https://github.com/tudddorrr/airlift/releases).
-2. Unzip the archive and drag `Airlift.app` to Applications.
-3. Open Airlift. The popover opens on launch.
-4. Allow Microphone access when macOS asks. Allow Local Network access so Airlift can find speakers.
-5. Pick a Source row and a Speaker row. Press Start lifting.
+1. Download the latest `Airlift.dmg` from [Releases](https://github.com/tudddorrr/airlift/releases).
+2. Open the DMG and drag `Airlift.app` to Applications.
+3. Open Airlift, pick a Source + Speaker then start lifting.
 
 ## Build from source
 
