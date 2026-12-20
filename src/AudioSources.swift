@@ -86,7 +86,7 @@ enum AudioSourceCatalog {
     }
 
     private static func allDevices() -> [SourceItem] {
-        deviceIDs().compactMap { id -> SourceItem? in
+        let devices = deviceIDs().compactMap { id -> SourceItem? in
             guard let name = stringProperty(id, kAudioObjectPropertyName), !name.isEmpty else { return nil }
             let uid = stringProperty(id, kAudioDevicePropertyDeviceUID) ?? "device-\(id)"
             return SourceItem(
@@ -97,10 +97,25 @@ enum AudioSourceCatalog {
                 transportType: uint32Property(id, kAudioDevicePropertyTransportType)
             )
         }
+        return sortedByName(devices)
+    }
+
+    static func isShown(_ source: SourceItem) -> Bool {
+        source.inputChannels > 0 || source.transportType == kAudioDeviceTransportTypeAggregate
+    }
+
+    static func sortedByName(_ sources: [SourceItem]) -> [SourceItem] {
+        sources.sorted { left, right in
+            let order = left.name.localizedCaseInsensitiveCompare(right.name)
+            if order == .orderedSame {
+                return left.id < right.id
+            }
+            return order == .orderedAscending
+        }
     }
 
     static func currentSources() -> [SourceItem] {
-        allDevices().filter { $0.inputChannels > 0 }
+        allDevices().filter(isShown)
     }
 
     static func resolveSource(query: String?) -> Result<SourceItem, SourceError> {

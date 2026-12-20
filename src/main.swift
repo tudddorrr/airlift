@@ -6,6 +6,15 @@ if arguments.contains("--record") || arguments.contains("--help") || arguments.c
     exit(runRecordCLI(arguments))
 }
 
+if let bundleID = Bundle.main.bundleIdentifier {
+    let currentPID = ProcessInfo.processInfo.processIdentifier
+    let otherRunning = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .contains { $0.processIdentifier != currentPID }
+    if otherRunning {
+        exit(0)
+    }
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
