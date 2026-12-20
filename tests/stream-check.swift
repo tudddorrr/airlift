@@ -26,6 +26,8 @@ struct StreamCheck {
             "route failure is detected"
         )
         expect(!Streamer.isNetworkFailure("[STATUS] playing elapsed_ms=1000"), "normal status is not a route failure")
+        expect(Streamer.isNetworkGuidance("Check that Study is on the same network"), "network guidance is retried")
+        expect(!Streamer.isNetworkGuidance("The stream failed"), "other failures are not retried")
         expect(
             Streamer.exitMessage(status: 1, speakerName: "Study", networkFailure: true)
                 == "Check that Study is on the same network",

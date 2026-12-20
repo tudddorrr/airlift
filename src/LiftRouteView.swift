@@ -266,6 +266,7 @@ struct LiftRouteView: View {
                 }
             }
         }
+        .frame(height: 44, alignment: .top)
         .onAppear {
             let now = Date()
             connectStart = now

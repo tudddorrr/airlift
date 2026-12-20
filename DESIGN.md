@@ -171,6 +171,9 @@ Components share the tokens above and reuse the existing SwiftUI views instead o
 Component guidance:
 
 - Rows stay keyboard reachable and keep the selected dot readable.
+- Device rows use the icon tile for hide and unhide. Hovering the icon shows the hide glyph without highlighting the row. Hidden rows dim the name, keep the radio dot, and keep the device glyph until hover swaps it to the unhide glyph.
+- Settings menu rows show keyboard shortcuts in caption ink-muted beside the switch or at the trailing edge.
+- Shortcut feedback label: accent-soft fill, accent-text for the change and ink-muted caption for the shortcut.
 - Use the primary button for the main action and the fixed white secondary button for supporting actions.
 - The volume slider uses speaker icons at its ends, an accent fill, a white bordered thumb and no numeric readout.
 - Route, status and menu bar marks show state without relying on colour alone. Keep the menu bar mark a template image.

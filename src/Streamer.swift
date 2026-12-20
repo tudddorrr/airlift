@@ -326,6 +326,10 @@ final class Streamer {
         log.write("cmd: VOLUME=\(run.volume)")
     }
 
+    static func isNetworkGuidance(_ message: String) -> Bool {
+        message.hasSuffix("is on the same network")
+    }
+
     static func isNetworkFailure(_ line: String) -> Bool {
         let lower = line.lowercased()
         return lower.contains("no route to host")

@@ -23,7 +23,7 @@ Airlift streams the picked source to the picked AirPlay 2 speaker through a bund
 - Picking another source while streaming swaps the capture and converter without restarting the engine. A format change on the selected device rebuilds capture and converter. Device removal stops the stream and shows `<name> disconnected`, then selects the first input.
 - Picking another speaker restarts the stream on that speaker.
 - `[STATUS] receiver_closed` means another sender took the speaker. Airlift stops capture, restores mute and shows Connection lost with Reconnect. It never reconnects automatically because that fights the other sender.
-- A `[STATUS] error` line stops capture and shows Failed to stream audio. A connect failure shows network guidance, and other errors show the engine detail text. A blocked Local Network browse falls through to the Missing permissions card. Start lifting retries.
+- A `[STATUS] error` line stops capture and shows Failed to stream audio. A network connect failure during the initial connect retries briefly while Local Network permission settles, then shows network guidance. Other errors show the engine detail text. A blocked Local Network browse falls through to the Missing permissions card. Start lifting retries.
 - An engine exit without a status error maps network failure lines to network guidance. Other exits show an unexpected stream end, with the status when nonzero. Changing the source or speaker clears a failed strip until Start lifting runs again.
 
 ## Volume

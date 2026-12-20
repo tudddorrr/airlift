@@ -39,31 +39,13 @@ for state in idle connecting lifting lost; do
   sips -s format png -z 36 36 "src/menubar/$state.svg" --out "$RES/menubar-$state@2x.png" >/dev/null
 done
 
+SOURCES=(src/*.swift)
 ARCHS="${ARCHS:-arm64 x86_64}"
 BINARIES=()
 for arch in $ARCHS; do
   out="$TMP/Airlift-$arch"
   swiftc -O -swift-version 5 -target "${arch}-apple-macos14.4" \
-    src/Support.swift \
-    src/Theme.swift \
-    src/StartAtLogin.swift \
-    src/AirPlayFeatures.swift \
-    src/AudioSources.swift \
-    src/DeviceCapture.swift \
-    src/OutputMute.swift \
-    src/WAVRecorder.swift \
-    src/AirPlayBrowser.swift \
-    src/PCMConverter.swift \
-    src/SpeakerResolver.swift \
-    src/Streamer.swift \
-    src/AppModel.swift \
-    src/PopoverView.swift \
-    src/LiftRouteView.swift \
-    src/MarqueeText.swift \
-    src/AboutPanel.swift \
-    src/AirliftApp.swift \
-    src/RecordCLI.swift \
-    src/main.swift \
+    "${SOURCES[@]}" \
     -o "$out" \
     -framework AppKit -framework SwiftUI -framework CoreAudio -framework AudioToolbox \
     -framework AVFoundation -framework Network -framework Combine \
