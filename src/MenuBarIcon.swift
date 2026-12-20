@@ -2,6 +2,16 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+final class MenuBarAppearanceObserver: NSView {
+    var onChange: (() -> Void)?
+
+    // KVO on effectiveAppearance misses menu bar tint changes; AppKit calls this hook instead.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onChange?()
+    }
+}
+
 struct MenuBarLiftFrame {
     let barHeights: [CGFloat]
     let planeOffset: CGFloat

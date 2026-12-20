@@ -115,6 +115,11 @@ final class StatusBarController: NSObject {
             button.target = self
             button.action = #selector(togglePopover)
             button.toolTip = "Airlift"
+            let appearanceObserver = MenuBarAppearanceObserver(frame: .zero)
+            appearanceObserver.onChange = { [weak self] in
+                self?.refreshMarkAppearance()
+            }
+            button.addSubview(appearanceObserver)
         }
 
         stateObserver = model.$state
@@ -318,6 +323,29 @@ final class StatusBarController: NSObject {
         }
     }
 
+    private func refreshMarkAppearance() {
+        let image: NSImage?
+        if let motion = markMotion.motion, let startedAt = markMotion.startedAt {
+            drawMarkFrame(motion, elapsed: ProcessInfo.processInfo.systemUptime - startedAt)
+            image = markRenderer.image
+        } else {
+            image = staticMarkImage(for: model.state)
+        }
+        // Clear then reassign so AppKit retints the template for the new appearance.
+        statusItem.button?.image = nil
+        statusItem.button?.image = image
+        statusItem.button?.needsDisplay = true
+    }
+
+    private func drawMarkFrame(_ motion: MenuBarMotion, elapsed: TimeInterval) {
+        switch motion {
+        case .connecting:
+            markRenderer.drawConnecting(MenuBarConnectAnimation.frame(time: elapsed))
+        case .lifting:
+            markRenderer.drawLifting(MenuBarLiftAnimation.frame(waveform: model.waveform, time: elapsed))
+        }
+    }
+
     private func requestedMotion(for state: LiftingState) -> MenuBarMotion? {
         switch state {
         case .connecting:
@@ -369,12 +397,7 @@ final class StatusBarController: NSObject {
             return
         }
         let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
-        switch motion {
-        case .connecting:
-            markRenderer.drawConnecting(MenuBarConnectAnimation.frame(time: elapsed))
-        case .lifting:
-            markRenderer.drawLifting(MenuBarLiftAnimation.frame(waveform: model.waveform, time: elapsed))
-        }
+        drawMarkFrame(motion, elapsed: elapsed)
         statusItem.button?.needsDisplay = true
     }
 

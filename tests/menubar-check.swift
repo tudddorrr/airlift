@@ -71,6 +71,16 @@ struct MenuBarCheck {
         let connectPaused = motionState.update(requested: .connecting, reduceMotion: true, now: 15)
         expect(connectPaused == nil && motionState.motion == nil, "Reduce Motion stops connecting too")
 
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 18, height: 18))
+        let observer = MenuBarAppearanceObserver(frame: .zero)
+        var appearanceChanges = 0
+        observer.onChange = { appearanceChanges += 1 }
+        host.addSubview(observer)
+        host.appearance = NSAppearance(named: .aqua)
+        let beforeChange = appearanceChanges
+        host.appearance = NSAppearance(named: .darkAqua)
+        expect(appearanceChanges > beforeChange, "menu bar observer reports appearance changes")
+
         print("menubar checks passed")
     }
 
