@@ -37,7 +37,7 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 - Keep permissions aligned with `src/Info.plist`. The app owns the Local Network grant for its `cliairplay` child.
 - Keep `cliairplay` pinned to the version in `scripts/fetch-engine.sh` and bundled in `Contents/Resources`. Verify `--help` and the cmdpipe contract before changing version or flags. Never read a PATH `cliairplay`.
 - Quit and stop must leave no `cliairplay` running and restore output mute.
-- Update the matching doc when behavior, tokens, permissions or states change. Docs state current behavior and true limits only, with no "Not now" sections or roadmaps. Update `scripts/build.sh` and `scripts/check.sh` when adding files or checks.
+- Update the matching doc when behavior, tokens, permissions or states change. Docs state current behavior and true limits only, and leave out "Not now" sections, roadmaps and values or internals the code already shows. Update `scripts/build.sh` and `scripts/check.sh` when adding files or checks.
 
 ## Testing notes
 
