@@ -1,16 +1,18 @@
 # Airlift
 
-Airlift sends one audio input device from Audio MIDI Setup to an AirPlay 2 speaker. It runs as a menu bar app on macOS and bundles the `cliairplay` engine.
+Airlift redirects audio to AirPlay 2 speakers.
+
+https://github.com/user-attachments/assets/3d25cea5-d6d4-4180-9a55-44fc970efc31
 
 ## Install
 
 1. Download the latest `Airlift.dmg` from [Releases](https://github.com/tudddorrr/airlift/releases).
-2. Open the DMG and drag `Airlift.app` to Applications.
+2. Open the dmg and drag `Airlift.app` to Applications.
 3. Open Airlift, pick a Source + Speaker then start lifting.
 
 ## Build from source
 
-You need macOS 14.4 or later with the Xcode command line tools.
+You need macOS 14 or later with Xcode command line tools.
 
 ```sh
 ./scripts/build.sh
@@ -25,15 +27,15 @@ Run the checks with:
 
 ## Diagnostics
 
-Airlift appends engine activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The log has no rotation; delete it if it gets large.
+Airlift appends engine activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The logs currently do not rotate.
 
-To write a device capture to a 16-bit PCM WAV at the capture rate and channel count without streaming:
+To record a device capture to a 16-bit PCM WAV instead of streaming it:
 
 ```sh
 Airlift.app/Contents/MacOS/Airlift --record out.wav --source "Device Name" --seconds 5
 ```
 
-`--help` lists the options. macOS asks for Microphone access for Terminal if it is not granted.
+`--help` lists the options. Your terminal will request Microphone access.
 
 ## License
 
