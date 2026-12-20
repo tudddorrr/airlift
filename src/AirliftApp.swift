@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
+import Combine
 
 extension Notification.Name {
     static let airliftPopoverDidHide = Notification.Name("com.tudor.airlift.popoverDidHide")
+    static let airliftShowAbout = Notification.Name("com.tudor.airlift.showAbout")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -26,12 +28,36 @@ final class PopoverPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+func configureFloatingPanel(_ panel: NSPanel, hasShadow: Bool, movable: Bool) {
+    panel.backgroundColor = .clear
+    panel.isOpaque = false
+    panel.hasShadow = hasShadow
+    panel.isFloatingPanel = true
+    panel.hidesOnDeactivate = false
+    panel.level = .floating
+    panel.isReleasedWhenClosed = false
+    panel.isMovable = movable
+    panel.isMovableByWindowBackground = movable
+    panel.collectionBehavior = [.ignoresCycle]
+}
+
+func clearFocus(_ panel: NSPanel) {
+    panel.initialFirstResponder = nil
+    panel.makeFirstResponder(nil)
+    DispatchQueue.main.async { [weak panel] in
+        panel?.makeFirstResponder(nil)
+    }
+}
+
 final class StatusBarController: NSObject {
     private let model: AppModel
     private let statusItem: NSStatusItem
     private let panel: PopoverPanel
     private var contentHeight: CGFloat = 400
     private var resignObserver: NSObjectProtocol?
+    private var aboutObserver: NSObjectProtocol?
+    private var stateObserver: AnyCancellable?
+    private let about = AboutPanelController()
     private var toggleGate = ToggleGate()
 
     init(model: AppModel) {
@@ -45,16 +71,7 @@ final class StatusBarController: NSObject {
         )
         super.init()
 
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
-        panel.level = .floating
-        panel.isReleasedWhenClosed = false
-        panel.isMovable = false
-        panel.isMovableByWindowBackground = false
-        panel.collectionBehavior = [.ignoresCycle]
+        configureFloatingPanel(panel, hasShadow: true, movable: false)
 
         let view = PopoverView(onHeightChange: { [weak self] height in
             self?.heightChanged(height)
@@ -79,18 +96,35 @@ final class StatusBarController: NSObject {
         }
 
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Airlift")
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "Airlift"
             button.target = self
             button.action = #selector(togglePopover)
+            button.toolTip = "Airlift"
+        }
+
+        stateObserver = model.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                self?.updateStatusIcon(for: state)
+            }
+        updateStatusIcon(for: model.state)
+
+        aboutObserver = NotificationCenter.default.addObserver(
+            forName: .airliftShowAbout,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.hidePopover()
+            self.about.show()
         }
     }
 
     deinit {
         if let resignObserver {
             NotificationCenter.default.removeObserver(resignObserver)
+        }
+        if let aboutObserver {
+            NotificationCenter.default.removeObserver(aboutObserver)
         }
         close()
     }
@@ -103,6 +137,7 @@ final class StatusBarController: NSObject {
 
     func close() {
         hidePopover()
+        about.close()
     }
 
     private func hidePopover() {
@@ -123,11 +158,12 @@ final class StatusBarController: NSObject {
 
     private func showPopover() {
         guard statusItem.button?.window != nil else { return }
+        about.close()
         panel.setContentSize(NSSize(width: 320, height: contentHeight))
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
-        clearFocus()
+        clearFocus(panel)
         model.refreshPermissionState()
     }
 
@@ -155,11 +191,45 @@ final class StatusBarController: NSObject {
         panel.setFrameOrigin(NSPoint(x: x, y: top - size.height))
     }
 
-    private func clearFocus() {
-        panel.initialFirstResponder = nil
-        panel.makeFirstResponder(nil)
-        DispatchQueue.main.async { [weak self] in
-            self?.panel.makeFirstResponder(nil)
+    private func updateStatusIcon(for state: LiftingState) {
+        let name: String
+        let label: String
+        switch state {
+        case .idle:
+            name = "menubar-idle"
+            label = "Airlift"
+        case .connecting:
+            name = "menubar-connecting"
+            label = "Airlift, connecting"
+        case .lifting:
+            name = "menubar-lifting"
+            label = "Airlift, lifting"
+        case .connectionLost:
+            name = "menubar-lost"
+            label = "Airlift, connection lost"
+        case .permissionDenied:
+            name = "menubar-lost"
+            label = "Airlift, permissions missing"
+        case .failed:
+            name = "menubar-lost"
+            label = "Airlift, failed to stream audio"
         }
+        let image = menuBarImage(named: name)
+        statusItem.button?.image = image
+        statusItem.button?.setAccessibilityLabel(label)
+    }
+
+    private func menuBarImage(named name: String) -> NSImage? {
+        guard let oneX = Bundle.main.url(forResource: name, withExtension: "png"),
+              let image = NSImage(contentsOf: oneX) else { return nil }
+        if let twoX = Bundle.main.url(forResource: "\(name)@2x", withExtension: "png"),
+           let data = try? Data(contentsOf: twoX),
+           let rep = NSBitmapImageRep(data: data) {
+            rep.size = NSSize(width: 18, height: 18)
+            image.addRepresentation(rep)
+        }
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = true
+        return image
     }
 }

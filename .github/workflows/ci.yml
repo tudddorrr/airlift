@@ -2,14 +2,13 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
   check:
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run checks
-        env:
-          SKIP_CAPTURE: "1"
-        run: ./tests/check.sh
+        run: ./scripts/check.sh

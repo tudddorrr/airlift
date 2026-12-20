@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+./scripts/build.sh
+
+for binary in Airlift.app/Contents/MacOS/Airlift Airlift.app/Contents/Resources/cliairplay; do
+  ARCHS="$(lipo -archs "$binary")"
+  echo "$ARCHS" | grep -q arm64
+  echo "$ARCHS" | grep -q x86_64
+done
+
+for asset in AppIcon.icns menubar-idle.png menubar-idle@2x.png menubar-connecting.png menubar-connecting@2x.png menubar-lifting.png menubar-lifting@2x.png menubar-lost.png menubar-lost@2x.png; do
+  test -s "Airlift.app/Contents/Resources/$asset"
+done
+
+swiftc -O -swift-version 5 src/AirPlayFeatures.swift tests/TestSupport.swift tests/feature-check.swift -o /tmp/airlift-feature-check
+/tmp/airlift-feature-check
+
+swiftc -O -swift-version 5 src/Support.swift src/PCMConverter.swift tests/TestSupport.swift tests/pcm-check.swift -o /tmp/airlift-pcm-check -framework AudioToolbox
+/tmp/airlift-pcm-check
+
+swiftc -O -swift-version 5 src/Support.swift src/Streamer.swift tests/TestSupport.swift tests/stream-check.swift -o /tmp/airlift-stream-check
+/tmp/airlift-stream-check
+
+swiftc -O -swift-version 5 src/Support.swift src/AirPlayFeatures.swift src/AirPlayBrowser.swift tests/TestSupport.swift tests/speaker-check.swift -o /tmp/airlift-speaker-check -framework Network
+/tmp/airlift-speaker-check
+
+swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/toggle-check.swift -o /tmp/airlift-toggle-check
+/tmp/airlift-toggle-check

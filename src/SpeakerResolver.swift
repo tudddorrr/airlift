@@ -1,22 +1,15 @@
 import Foundation
 import Darwin
 
-enum SpeakerResolveError: Error {
-    case unresolved
-    case noAddress
-}
-
 final class SpeakerResolver: NSObject, NetServiceDelegate {
     private var service: NetService?
-    private var completion: ((Result<String, SpeakerResolveError>) -> Void)?
-    private var finished = false
+    private var completion: ((String?) -> Void)?
 
-    func resolve(name: String, completion: @escaping (Result<String, SpeakerResolveError>) -> Void) {
+    func resolve(name: String, completion: @escaping (String?) -> Void) {
         self.completion = completion
-        finished = false
 
         if SpeakerResolver.isIPv4(name) {
-            deliver(.success(name))
+            deliver(name)
             return
         }
 
@@ -27,7 +20,6 @@ final class SpeakerResolver: NSObject, NetServiceDelegate {
     }
 
     func cancel() {
-        finished = true
         service?.stop()
         service?.delegate = nil
         service = nil
@@ -35,30 +27,23 @@ final class SpeakerResolver: NSObject, NetServiceDelegate {
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
-        if let address = SpeakerResolver.ipv4Address(from: sender.addresses) {
-            deliver(.success(address))
-        } else {
-            deliver(.failure(.noAddress))
-        }
+        deliver(SpeakerResolver.ipv4Address(from: sender.addresses))
     }
 
     func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
-        deliver(.failure(.unresolved))
+        deliver(nil)
     }
 
-    private func deliver(_ result: Result<String, SpeakerResolveError>) {
-        guard !finished else { return }
-        finished = true
+    private func deliver(_ address: String?) {
+        guard let completion else { return }
         service?.delegate = nil
         service = nil
-
-        let completion = completion
         self.completion = nil
         if Thread.isMainThread {
-            completion?(result)
+            completion(address)
         } else {
             DispatchQueue.main.async {
-                completion?(result)
+                completion(address)
             }
         }
     }

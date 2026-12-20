@@ -8,21 +8,25 @@ enum PCMConversionError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedInput:
-            return "The audio device uses a format Airlift can't convert."
+            return "The audio device uses a format Airlift can't convert"
         case .converterFailed(let status):
-            return "Could not convert the audio format (\(fourCC(status)))."
+            return "Could not convert the audio format (\(fourCC(status)))"
         }
     }
 }
 
 final class PCMConverter {
-    static let outputRate: Double = 48000
+    static let outputRate: Double = Double(StreamFormat.sampleRate)
 
     private let inputChannels: Int
     private let frameRatio: Double
     private let converter: AudioConverterRef?
+    private let fadeFrames: Int
+    private let silenceRearmFrames: Int
+    private var fadePosition = 0
+    private var quietFrames = 0
 
-    init(format: AudioStreamBasicDescription) throws {
+    init(format: AudioStreamBasicDescription, fadeInFrames: Int = 0) throws {
         guard format.mFormatFlags & kAudioFormatFlagIsFloat != 0,
               format.mBitsPerChannel == 32,
               format.mChannelsPerFrame > 0,
@@ -32,6 +36,8 @@ final class PCMConverter {
 
         inputChannels = Int(format.mChannelsPerFrame)
         frameRatio = PCMConverter.outputRate / format.mSampleRate
+        fadeFrames = max(0, fadeInFrames)
+        silenceRearmFrames = Int(PCMConverter.outputRate * 0.2)
 
         if format.mSampleRate != PCMConverter.outputRate {
             var input = AudioStreamBasicDescription(
@@ -168,10 +174,6 @@ final class PCMConverter {
                         )
                     })
                 }
-
-                if packetCount == 0, state.consumedFrames < frames {
-                    continue
-                }
             }
         }
 
@@ -187,9 +189,30 @@ final class PCMConverter {
             guard let src = raw.baseAddress?.assumingMemoryBound(to: Float.self) else { return }
             out.withUnsafeMutableBytes { outRaw in
                 guard let dst = outRaw.baseAddress?.assumingMemoryBound(to: Int16.self) else { return }
-                for index in 0..<(frames * 2) {
-                    let clamped = max(-1, min(1, src[index]))
-                    dst[index] = Int16((clamped * 32767).rounded())
+                for frame in 0..<frames {
+                    let index = frame * 2
+                    let left = src[index]
+                    let right = src[index + 1]
+                    if fadeFrames > 0 {
+                        if max(abs(left), abs(right)) <= 0.001 {
+                            quietFrames = min(quietFrames + 1, silenceRearmFrames)
+                        } else {
+                            if quietFrames == silenceRearmFrames {
+                                fadePosition = 0
+                            }
+                            quietFrames = 0
+                        }
+                    }
+                    var gain: Float = 1
+                    if fadePosition < fadeFrames {
+                        fadePosition += 1
+                        gain = Float(fadePosition) / Float(fadeFrames)
+                    }
+                    for channel in 0..<2 {
+                        let sample = channel == 0 ? left : right
+                        let clamped = max(-1, min(1, sample * gain))
+                        dst[index + channel] = Int16((clamped * 32767).rounded())
+                    }
                 }
             }
         }

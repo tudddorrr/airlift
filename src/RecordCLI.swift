@@ -1,5 +1,4 @@
 import Foundation
-import CoreAudio
 import AudioToolbox
 import AVFoundation
 
@@ -56,7 +55,7 @@ func runRecordCLI(_ args: [String]) -> Int32 {
     var options = CLIOptions()
     var index = 0
 
-    func nextValue(_ flag: String) -> String? {
+    func nextValue() -> String? {
         index += 1
         guard index < args.count else { return nil }
         return args[index]
@@ -66,19 +65,19 @@ func runRecordCLI(_ args: [String]) -> Int32 {
         let arg = args[index]
         switch arg {
         case "--record":
-            guard let value = nextValue(arg) else {
+            guard let value = nextValue() else {
                 printError("--record needs a path")
                 return 64
             }
             options.recordPath = value
         case "--source":
-            guard let value = nextValue(arg) else {
+            guard let value = nextValue() else {
                 printError("--source needs a device name")
                 return 64
             }
             options.source = value
         case "--seconds":
-            guard let value = nextValue(arg), let seconds = Double(value), seconds > 0 else {
+            guard let value = nextValue(), let seconds = Double(value), seconds > 0 else {
                 printError("--seconds needs a positive number")
                 return 64
             }
@@ -128,7 +127,7 @@ func runRecordCLI(_ args: [String]) -> Int32 {
         let format = try capture.prepare(source: source)
         let rec = try WAVRecorder(url: URL(fileURLWithPath: path), captureFormat: format)
         recorder = rec
-        capture.onBuffer = { data, _ in
+        capture.onBuffer = { data in
             rec.append(data)
         }
         try capture.start()

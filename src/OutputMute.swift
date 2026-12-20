@@ -4,14 +4,13 @@ import CoreAudio
 final class OutputMute {
     private var deviceID: AudioObjectID = 0
     private var previousValue: UInt32 = 0
-    private var active = false
 
     deinit {
         restore()
     }
 
     func mute() {
-        guard !active else { return }
+        guard deviceID == 0 else { return }
 
         var deviceAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
@@ -40,11 +39,10 @@ final class OutputMute {
 
         deviceID = device
         previousValue = current
-        active = true
     }
 
     func restore() {
-        guard active, deviceID != 0 else { return }
+        guard deviceID != 0 else { return }
         var muteAddress = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyMute,
             mScope: kAudioDevicePropertyScopeOutput,
@@ -52,7 +50,6 @@ final class OutputMute {
         )
         var value = previousValue
         AudioObjectSetPropertyData(deviceID, &muteAddress, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
-        active = false
         deviceID = 0
     }
 }

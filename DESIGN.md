@@ -1,106 +1,192 @@
-# Airlift design
+---
+name: Airlift
+description: A compact macOS menu bar app that streams one audio input device to an AirPlay 2 speaker.
 
-Airlift is a compact macOS menu bar popover for picking an audio device, picking an AirPlay 2 speaker, and lifting. The surface stays quiet and white or near-black. One accent hue carries brand and live activity. The app follows system light and dark mode.
+colors:
+  primary: "#B83D7A"
+  primary-bright: "#BF4A85"
+  on-primary: "#FFFFFF"
+  accent-soft-light: "#FAEBF4"
+  accent-soft-dark: "#3A1D2C"
+  accent-text-light: "#B83D7A"
+  accent-text-dark: "#E58BB0"
+  ground-light: "#FFFFFF"
+  ground-dark: "#1B1917"
+  surface-light: "#F5F4F1"
+  surface-dark: "#282522"
+  ink-light: "#161514"
+  ink-dark: "#F5F2EE"
+  ink-muted-light: "#6A665F"
+  ink-muted-dark: "#A8A29A"
+  icon-light: "#6A665F"
+  icon-dark: "#B3ACA3"
+  line-light: "#E4E1DB"
+  line-dark: "#37322E"
+  control-line-light: "#807B73"
+  control-line-dark: "#8D867D"
+  secondary-ground: "#FFFFFF"
+  secondary-hover: "#F5F4F1"
+  secondary-ink: "#161514"
+  secondary-line: "#E4E1DB"
 
-## Color
+typography:
+  wordmark:
+    fontFamily: SF Pro Display
+    fontSize: 22px
+    fontWeight: 800
+  body:
+    fontFamily: SF Pro Text
+    fontSize: 13px
+    fontWeight: 400
+  body-medium:
+    fontFamily: SF Pro Text
+    fontSize: 13px
+    fontWeight: 500
+  body-semibold:
+    fontFamily: SF Pro Text
+    fontSize: 13px
+    fontWeight: 600
+  caption:
+    fontFamily: SF Pro Text
+    fontSize: 12px
+    fontWeight: 400
+  caption-semibold:
+    fontFamily: SF Pro Text
+    fontSize: 12px
+    fontWeight: 600
 
-The brand colour is Bubblegum Berry. The accent values stay the same in both themes so the wordmark, switch, waveform and primary button keep one hue.
+rounded:
+  sm: 5px
+  md: 6px
+  lg: 8px
+  xl: 12px
 
-| Token | Light | Dark | Use |
-| --- | --- | --- | --- |
-| `--color-accent` | `#B83D7A` | `#B83D7A` | Wordmark, mute switch, travelled waveform, plane, button base |
-| `--color-accent-bright` | `#BF4A85` | `#BF4A85` | Primary button gradient top |
-| `--color-accent-light` | `#CF77A3` | `#CF77A3` | Untravelled waveform ahead of the plane |
-| `--color-accent-soft` | `#FAEBF4` | `#3A1D2C` | Warning and error strip background, permission card, hovered and selected rows |
-| `--color-accent-text` | `#B83D7A` | `#E58BB0` | Warning titles, warning glyph |
-| `--color-ground` | `#FFFFFF` | `#1B1917` | Popover ground, icon tile fill, menu panel |
-| `--color-surface` | `#F5F4F1` | `#282522` | Menu hover, pressed trigger, secondary button hover |
-| `--color-ink` | `#161514` | `#F5F2EE` | Primary text |
-| `--color-ink-muted` | `#6A665F` | `#A8A29A` | Headings, meta, captions |
-| `--color-icon` | `#6A665F` | `#B3ACA3` | Row and lifting bar icons, slightly lighter in dark mode |
-| `--color-line` | `#E4E1DB` | `#37322E` | Hairlines, dividers, borders |
-| `--color-control-line` | `#807B73` | `#8D867D` | Unselected selection dot |
-| `--color-on-accent` | `#FFFFFF` | `#FFFFFF` | Text and marks on the accent |
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+---
 
-Shadows use `rgba(22,21,20,0.14)` in light and `rgba(0,0,0,0.5)` in dark. Button top highlights use `rgba(255,255,255,0.18)` in light and `rgba(255,255,255,0.14)` in dark.
+## Overview
 
-Rules.
+Airlift is a quiet, compact utility that lives in the macOS menu bar. The interface should feel native, focused and calm, with one accent colour reserved for brand and live activity.
 
-- The brand colour appears in the wordmark, mute switch, lifting waveform, plane, warning glyph and primary button. Do not spread it across neutral surfaces or add a second alert hue.
-- Hover and selected rows use `--color-accent-soft`. The selected row icon uses `--color-accent`. The selected dot's inner ring matches the row background.
-- Secondary buttons stay white in both themes with `#161514` text, a `#E4E1DB` border and `#F5F4F1` hover.
-- White text stays above 4.5:1 on both primary button stops. The light path stays at 3:1 or better on white and on the dark ground.
-- `--color-accent-text` reaches 6.2:1 on the dark soft strip. Icons in dark mode use the lighter `--color-icon` value while other muted text keeps `--color-ink-muted`.
+The visual system follows a few principles:
+
+- Keep the surface quiet. Neutral grounds, hairline borders and readable type carry most of the interface.
+- Use one accent hue. Bubblegum Berry marks brand, live audio and primary action. Warnings share the hue through a readable text tone.
+- Stay compact without crowding. Use the spacing scale and consistent control shapes so dense controls remain clear.
+- Follow the system. Support light and dark appearance, keyboard access and Reduce Motion.
+- Show state through more than colour. Pair colour with labels, icons, selection dots and motion.
+
+Exact colours and type values live in `Palette` and `FontRamp` in `src/Theme.swift`.
+
+## Colors
+
+The palette pairs light and dark tokens by role.
+
+- **Primary:** Bubblegum Berry (`#B83D7A`) carries the wordmark, live waveform, plane, primary button and switch on state. `primary-bright` tops the primary button gradient. Do not spread the accent across neutral surfaces or introduce a second brand hue.
+- **Accent soft and accent text:** Soft accent fills warning strips, permission cards, hovered and selected rows, and untravelled waveform bars. Accent text carries warning titles and glyphs. Do not use accent text for ordinary body copy.
+- **Ground and surface:** Ground fills popovers, menus and icon tiles. Surface handles menu hover and pressed header controls. Keep these roles separate.
+- **Ink and ink muted:** Ink carries primary text and selected status dots. Ink muted carries section headings, metadata and empty states.
+- **Line and control line:** Lines draw dividers, hairlines, borders and slider tracks. Control line draws unselected selection dots.
+- **Icon:** Icon tones row, node and volume glyphs. In dark mode icons stay slightly lighter than muted text.
+- **Secondary controls:** Secondary buttons stay white in both themes with fixed dark ink, border and hover tokens. Do not swap them to dark fills in dark mode.
+- **On primary:** Text and marks on accent use white. Switch knobs stay white in both themes.
+
+Warning surfaces pair `accent-soft-*` backgrounds with `accent-text-*` foregrounds and ink captions. Keep readable contrast in both themes whenever a token changes.
 
 ## Typography
 
-SF Pro Display carries the wordmark. SF Pro Text carries the interface. The type ramp has three sizes.
+The type ramp has three roles: wordmark, body and caption.
 
-| Role | Size | Weight | Use |
-| --- | --- | --- | --- |
-| Wordmark | 22 px / 20 px | 800 | Lowercase `airlift` in accent. Letters bounce on the baseline by fixed offsets. |
-| Body | 13 px / 18 px | 400, 500, 600 | Rows, buttons, settings menu rows, messages, empty states, warning titles |
-| Caption | 12 px / 14 px | 400, 500, 600 | Section headings, row meta, warning captions |
+- **Wordmark:** Lowercase `airlift` in primary with a slight baseline bounce. Use the wordmark token only for the wordmark.
+- **Body:** Rows, buttons, settings rows, messages, empty states and warning titles. Use regular for copy and labels, medium for row titles and icon glyphs, and semibold for buttons and warning titles.
+- **Caption:** Section headings, metadata, warning captions and permission reasons. Section headings use caption semibold with slight tracking.
 
-Section headings use 12 px semibold with 0.02em tracking. Quit in the settings menu is 13 px medium, not a caption.
+Keep to the listed sizes and weights. Do not add intermediate sizes, use the wordmark size elsewhere, or set body copy in semibold. About Airlift and Quit use regular body style to match switch labels.
 
-## Layout and components
+## Layout
 
-Every spacing, padding, margin and component size sits on a 4 px grid. Font sizes keep the three-step ramp above. Radii keep their own scale.
+Spacing uses a compact scale: `xs` for tight pairs, `sm` for related controls, `md` for standard insets and icon-to-text gaps, `lg` for card padding and larger groups, and `xl` for large separations.
 
-Popover.
+- Use spacing tokens for padding, gaps and margins. Do not invent one-off values between steps.
+- Use stack spacing and padding for rhythm instead of empty spacer views.
+- Keep controls compact but preserve clear hit areas and keyboard reachability.
+- Lists scroll within their section instead of stretching the popover beyond the window.
+- Truncate long names with a tail ellipsis. A truncated name may scroll to reveal the rest, pause, ease back and repeat. Reduce Motion keeps the truncation.
+- Keep radii and control sizes with their components; do not reuse spacing tokens for them.
 
-- Width 320 px with 12 px padding.
-- Header content is 24 px high with 12 px leading, 8 px trailing and 12 px bottom padding. The wordmark starts at the 12 px inset and the 24 px ellipsis button center aligns with the selection dot center.
-- The primary button is 36 px high with an 8 px radius, 16 px horizontal padding, accent gradient, white semibold text, top highlight, hover brightness up, pressed brightness down and 0.985 scale. Disabled uses a flat line fill with muted text.
+## Elevation & Depth
 
-Sections.
+Airlift uses depth sparingly. The popover relies on the system window shadow. Floating menus and dialogs use a soft neutral shadow and a thin border to separate them from the ground. Icon tiles and strips stay flat.
 
-- Section headings sit 12 px from the side and 8 px above the list. Dividers are 1 px lines with 12 px vertical margin and reach both edges.
-- List rows are 40 px high. A row with meta is 52 px. Rows use a 24 px icon tile with 5 px radius, line border and 16 px glyph, a 12 px horizontal inset, a 12 px gap, a 4 px text gap and a 6 px row radius. Hover and selected rows use `--color-accent-soft`. Selected dots use ink. Rows remain reachable by keyboard.
-- Lists use a 4 px gap and scroll past five rows. Long names truncate with a tail ellipsis at rest. After a 1.2 second delay a truncated name scrolls left at 26 pt/s, waits 1.4 seconds at the end, eases back, waits 0.5 seconds and repeats. Reduce Motion keeps the truncation.
+Do not add decorative drop shadows, glows, glass effects or stacked elevation. If a surface needs separation, reach for line, ground and spacing before adding shadow.
 
-Header and settings.
+## Shapes
 
-- The header holds the wordmark and a 24 px ellipsis button. There is no Quit text in the header.
-- The settings menu is a 220 px overlay anchored 40 px from the top and 20 px from the right. It has 4 px padding, 8 px radius, a line border and a shadow.
-- Menu rows are 32 px high with 8 px horizontal inset and an 8 px gap. Mute default output carries a 40 × 24 px switch with 4 px padding at the right. A hairline with 4 px margin separates it from Quit. A click outside or Escape closes the menu. The open menu overlays the Source heading and first row.
+The shape scale runs from small tiles and rows through controls and cards.
 
-Permissions.
+- Use `rounded.sm` for icon tiles, `rounded.md` for rows, strips and warning cards, `rounded.lg` for buttons and menus, and `rounded.xl` for the popover and dialog cards.
+- Use circles for selection dots, switch knobs and slider thumbs.
+- Keep the app icon a squircle with a soft highlight. Do not add a baked shadow to the icon or status marks.
+- Stay on the shape scale. Do not mix arbitrary corner radii within one surface.
 
-- The Missing permissions card uses 16 px vertical padding, 12 px horizontal padding and 16 px gaps. Each permission row uses a 12 px vertical gap between its one-line reason and the settings button.
+## Motion & Micro-interaction
 
-Lifting bar.
+Motion explains state and live audio. Use eased, brief transitions and avoid bounce or decorative movement.
 
-- The lifting bar sits directly on the popover with no card, background, padding or caption. It holds two 24 px icon tiles around a 32 px high waveform arc with a 12 px gap. A 12 px leading inset and 8 px trailing inset center its icons on the row icon column and selection dot column.
-- Connecting keeps the same row and height. The middle holds a 13 px medium `Connecting…` label in muted ink instead of the waveform.
-- The travelled waveform behind the plane and the plane use `--color-accent`. The untravelled path ahead uses `--color-accent-light` with a thinner 1.6 px stroke against 2 px behind.
-- The plane sits 60 percent along the route and faces the smooth arc tangent. Wave amplitude follows live capture level.
+- The plane and waveform show live activity. Idle and connecting states use muted marks; accent grows as audio becomes live.
+- State changes should morph or fade in place where possible instead of replacing the whole interface.
+- Stop transitions should resolve into the idle state and never generate new audio-looking movement after capture stops.
+- Menus, dialogs and popovers open and close without theatrical effects.
+- Honour Reduce Motion. Replace travelling or pulsing motion with a static, legible state while keeping labels and selection clear.
 
-Volume control.
+Keep timings and motion curves in the SwiftUI views so they stay aligned with interaction code.
 
-- The volume row sits at the top of the Speaker section, directly after the `Speaker` heading with 8 px below it. It uses two 24 px icon slots around a 4 px slider track with a 12 px gap: low speaker on the left and high speaker on the right, each with a 16 px glyph in `--color-icon`.
-- The track uses `--color-line` with an accent fill up to the thumb. The thumb is a 12 px white circle in `--color-on-accent` with a 1.5 px `--color-accent` border and a small shadow. It stays white in both themes and has no numeric label or notches.
+## Voice & Content Strategy
 
-Warning strips.
+Copy is direct, calm and literal. Labels say what the action does: `Start lifting`, `Stop lifting`, `Reconnect`, `Open Microphone Settings`.
 
-- The `Connection lost` and `Failed to stream audio` strips use 12 px padding, a 6 px radius and `--color-accent-soft` fill.
-- The heading row has a 16 px warning triangle glyph and a 13 px semibold title in `--color-accent-text` with an 8 px gap. The 12 px ink caption sits 4 px below.
+- Use sentence case for labels, headings, messages and buttons.
+- Keep short reasons, empty states, warnings and errors without a trailing period. Use an ellipsis only for an in-progress state such as looking for speakers.
+- Name the device or speaker when guidance depends on it. Do not use vague error language.
+- Avoid exclamation marks, slang, anthropomorphism and technical jargon in user-facing copy.
+- Keep permission reasons short enough to read on one line. State what the permission enables and offer the matching settings action.
+- Keep button labels consistent with the action they trigger. Do not rename Quit, Reconnect or Start lifting into decorative alternatives.
 
-## States and interactions
+Copy lives in the views and models. Update `DESIGN.md` only when the voice or terminology rules change.
 
-- Source rows show Audio MIDI Setup device names only. The icon uses the transport first: HDMI, DisplayPort and remote screen get a display. Names then choose microphone, speaker, turntable, headphones, HomePod, laptop or display icons. Output-only devices get a speaker. Everything else gets a waveform.
-- Speaker rows show names only and list other AirPlay 2 speakers, not the current Mac. Icons use the speaker name and model: HomePod mini gets the mini HomePod, HomePod gets the HomePod, Macs get a laptop, Apple TV gets a TV and others get a speaker.
-- Idle disables Start lifting until a source and speaker are selected.
-- Connecting shows the source tile, `Connecting…` in the route slot, the speaker tile and Stop lifting. It lasts until playback starts.
-- Lifting shows the borderless waveform arc and plane. Stop lifting stops the stream and closes the connection.
-- Connection lost shows the warning strip with `Connection lost` and `Reconnect to take the speaker back.`, then a Reconnect button. Reconnect starts a new stream to the selected source and speaker.
-- Failed to stream audio shows the warning strip with `Failed to stream audio` and a specific caption. A connect failure reads `Check that <speaker> is on the same network.` Start lifting retries.
-- The volume control sits inside the Speaker section above the speaker list, shows while a speaker is selected and permissions are granted, and hides for No speakers and Missing permissions. Drag adjusts the level; arrow keys step by 5 while focused.
-- Dark mode applies the dark values and lighter icons.
-- The menu bar icon toggles the popover.
-- Settings open shows the menu over Idle with Mute default output on. Settings open, mute off shows the menu over Lifting with the switch off. The menu closes on an outside click, Escape or when the popover hides.
-- No speakers shows `Looking for speakers…` for the first 1.2 seconds. After that it shows only `Make sure your AirPlay 2 speakers are on the same network.` Start lifting stays disabled.
-- When Microphone or Local Network access is missing, a Missing permissions card replaces the status section. The card shows a triangle and the title `Missing permissions`, then one row per missing permission. Each row has a one-line reason and a white settings button.
-- The Microphone row reads `Airlift needs microphone access to capture audio.` with an `Open Microphone Settings` button. The Local Network row reads `Airlift needs local network access to find speakers.` with an `Open Local Network Settings` button. Granted permissions do not appear. Missing microphone shows only the microphone row. Missing permissions shows both rows.
-- Mute default output lives in the settings menu instead of the popover body. It starts on.
+## Components
+
+Components share the tokens above and reuse the existing SwiftUI views instead of restyling controls locally.
+
+- **Popover controls**: `@src/PopoverView.swift` and `@src/MarqueeText.swift` for rows, selection dots, buttons, switches, volume slider and warning strips.
+- **Lifting route**: `@src/LiftRouteView.swift` for the waveform and plane.
+- **About dialog**: `@src/AboutPanel.swift` for the floating dialog card and close button.
+- **Icons**: `@src/AppIcon.svg` and `@src/menubar/idle.svg` for the app icon and template status marks.
+
+Component guidance:
+
+- Rows stay keyboard reachable and keep the selected dot readable.
+- Use the primary button for the main action and the fixed white secondary button for supporting actions.
+- The volume slider uses speaker icons at its ends, an accent fill, a white bordered thumb and no numeric readout.
+- Route, status and menu bar marks show state without relying on colour alone. Keep the menu bar mark a template image.
+
+## Do's and Don'ts
+
+Do:
+
+- Start from the tokens, paired light and dark roles and existing SwiftUI controls.
+- Preserve keyboard reachability, accessible labels, Reduce Motion and system appearance.
+- Keep surfaces flat and compact, with space and lines doing the separation.
+
+Don't:
+
+- Don't add new hues, gradients, glows or heavy shadows.
+- Don't use accent as a large fill, for ordinary body text or for non-warning accents.
+- Don't swap secondary buttons or switch knobs in dark mode.
+- Don't invent sizes, weights, spacing or radii outside the tokens.
+- Don't add decorative motion or show state through colour alone.

@@ -1,12 +1,5 @@
 import Foundation
 
-func expect(_ condition: Bool, _ message: String) {
-    if !condition {
-        FileHandle.standardError.write(Data("stream check failed: \(message)\n".utf8))
-        exit(1)
-    }
-}
-
 @main
 struct StreamCheck {
     static func main() {
@@ -14,7 +7,7 @@ struct StreamCheck {
             for: "[STATUS] error code=connect_failed http=0 detail=\"No route to the device\"",
             speakerName: "Study"
         )
-        expect(connect == "Check that Study is on the same network.", "connect failure uses the speaker name")
+        expect(connect == "Check that Study is on the same network", "connect failure uses the speaker name")
 
         let other = Streamer.failureMessage(
             for: "[STATUS] error code=auth_required http=0 detail=\"device requires a password\"",
@@ -26,7 +19,28 @@ struct StreamCheck {
             for: "[STATUS] error code=start_failed http=0 detail=\"\"",
             speakerName: "Study"
         )
-        expect(fallback == "The stream failed.", "empty detail falls back")
+        expect(fallback == "The stream failed", "empty detail falls back")
+
+        expect(
+            Streamer.isNetworkFailure("[AP2] Realtime RTP send failed seq=5559 bytes=408: No route to host"),
+            "route failure is detected"
+        )
+        expect(!Streamer.isNetworkFailure("[STATUS] playing elapsed_ms=1000"), "normal status is not a route failure")
+        expect(
+            Streamer.exitMessage(status: 1, speakerName: "Study", networkFailure: true)
+                == "Check that Study is on the same network",
+            "route failure exit uses the network hint"
+        )
+        expect(
+            Streamer.exitMessage(status: 1, speakerName: "Study", networkFailure: false)
+                == "The stream ended unexpectedly (status 1)",
+            "other non-zero exit shows the status"
+        )
+        expect(
+            Streamer.exitMessage(status: 0, speakerName: "Study", networkFailure: false)
+                == "The stream ended unexpectedly",
+            "zero exit omits the status"
+        )
 
         print("stream checks passed")
     }

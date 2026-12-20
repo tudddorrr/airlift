@@ -2,68 +2,6 @@ import SwiftUI
 import AppKit
 import Combine
 
-extension Color {
-    init(hex: UInt32) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: 1
-        )
-    }
-
-    static func adaptive(light: UInt32, dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(airliftHex: isDark ? dark : light)
-        })
-    }
-}
-
-extension NSColor {
-    convenience init(airliftHex hex: UInt32) {
-        self.init(
-            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-            green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255,
-            alpha: 1
-        )
-    }
-}
-
-enum Palette {
-    static let ground = Color.adaptive(light: 0xFFFFFF, dark: 0x1B1917)
-    static let surface = Color.adaptive(light: 0xF5F4F1, dark: 0x282522)
-    static let ink = Color.adaptive(light: 0x161514, dark: 0xF5F2EE)
-    static let inkMuted = Color.adaptive(light: 0x6A665F, dark: 0xA8A29A)
-    static let icon = Color.adaptive(light: 0x6A665F, dark: 0xB3ACA3)
-    static let line = Color.adaptive(light: 0xE4E1DB, dark: 0x37322E)
-    static let accent = Color(hex: 0xB83D7A)
-    static let accentBright = Color(hex: 0xBF4A85)
-    static let accentLight = Color(hex: 0xCF77A3)
-    static let accentSoft = Color.adaptive(light: 0xFAEBF4, dark: 0x3A1D2C)
-    static let accentText = Color.adaptive(light: 0xB83D7A, dark: 0xE58BB0)
-    static let onAccent = Color.white
-    static let controlLine = Color.adaptive(light: 0x807B73, dark: 0x8D867D)
-    static let secondaryGround = Color(hex: 0xFFFFFF)
-    static let secondaryHover = Color(hex: 0xF5F4F1)
-    static let secondaryInk = Color(hex: 0x161514)
-    static let secondaryLine = Color(hex: 0xE4E1DB)
-}
-
-enum FontRamp {
-    static let title = Font.system(size: 22, weight: .heavy)
-
-    static func body(_ weight: Font.Weight = .regular) -> Font {
-        .system(size: 13, weight: weight)
-    }
-
-    static func caption(_ weight: Font.Weight = .regular) -> Font {
-        .system(size: 12, weight: weight)
-    }
-}
-
 struct PopoverView: View {
     var onHeightChange: ((CGFloat) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
@@ -71,9 +9,17 @@ struct PopoverView: View {
     @State private var hoveringMenu = false
     @FocusState private var volumeFocused: Bool
 
-    private let brandOffsets: [CGFloat] = [1.0, 0.2, 0.8, -0.8, -0.2, -1.6, -1.0]
 
     var body: some View {
+        popoverCard
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                onHeightChange?(height)
+            }
+    }
+
+    private var popoverCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             sectionLabel("Source")
@@ -90,7 +36,6 @@ struct PopoverView: View {
         .padding(12)
         .frame(width: 320, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Palette.ground))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
         .overlay(alignment: .topTrailing) {
             if showSettings {
                 ZStack(alignment: .topTrailing) {
@@ -114,34 +59,18 @@ struct PopoverView: View {
         .simultaneousGesture(TapGesture().onEnded {
             volumeFocused = false
         })
-        .background(GeometryReader { proxy in
-            Color.clear.preference(key: PopoverHeightKey.self, value: proxy.size.height)
-        })
-        .onPreferenceChange(PopoverHeightKey.self) { height in
-            onHeightChange?(height)
-        }
     }
 
     private var settingsMenu: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Mute default output")
-                    .font(FontRamp.body())
-                    .foregroundColor(Palette.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Toggle("", isOn: Binding(
-                    get: { model.muteSource },
-                    set: { model.setMute($0) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(Palette.accent)
-                .accessibilityLabel("Mute default output")
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 32)
+            menuSwitchRow(title: "Mute default output", isOn: Binding(
+                get: { model.muteSource },
+                set: { model.setMute($0) }
+            ))
+            menuSwitchRow(title: "Start at login", isOn: Binding(
+                get: { model.startAtLogin },
+                set: { model.setStartAtLogin($0) }
+            ))
 
             Rectangle()
                 .fill(Palette.line)
@@ -149,6 +78,10 @@ struct PopoverView: View {
                 .padding(.horizontal, 4)
                 .padding(.vertical, 4)
 
+            MenuActionButton(title: "About Airlift") {
+                showSettings = false
+                NotificationCenter.default.post(name: .airliftShowAbout, object: nil)
+            }
             MenuActionButton(title: "Quit") {
                 NSApp.terminate(nil)
             }
@@ -156,24 +89,37 @@ struct PopoverView: View {
         }
         .padding(4)
         .frame(width: 220)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.ground))
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Palette.ground)
+                .shadow(color: Color.black.opacity(0.25), radius: 12, x: 0, y: 4)
+        )
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.25), radius: 12, x: 0, y: 4)
+    }
+
+    private func menuSwitchRow(title: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(FontRamp.body())
+                .foregroundColor(Palette.ink)
+                .lineLimit(1)
+                .contentShape(Rectangle())
+                .onTapGesture { isOn.wrappedValue.toggle() }
+            Spacer(minLength: 0)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(Palette.accent)
+                .accessibilityLabel(title)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 32)
     }
 
     private var header: some View {
         HStack(spacing: 8) {
-            HStack(alignment: .center, spacing: 0) {
-                ForEach(Array("airlift".enumerated()), id: \.offset) { item in
-                    Text(String(item.element))
-                        .font(FontRamp.title)
-                        .tracking(-0.4)
-                        .foregroundColor(Palette.accent)
-                        .offset(y: brandOffsets[item.offset])
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Airlift")
+            Wordmark()
             Spacer(minLength: 0)
             Button {
                 showSettings.toggle()
@@ -196,20 +142,30 @@ struct PopoverView: View {
     }
 
     private var sourceList: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 4) {
-                ForEach(model.sources) { source in
-                    PickerRow(
-                        title: source.name,
-                        meta: "",
-                        icon: sourceSymbol(for: source),
-                        selected: model.selectedSourceID == source.id,
-                        action: { model.selectSource(source.id) }
-                    )
+        Group {
+            if model.sources.isEmpty {
+                Text("No audio devices found")
+                    .font(FontRamp.body())
+                    .foregroundColor(Palette.inkMuted)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                deviceList(count: model.sources.count) {
+                    VStack(spacing: 4) {
+                        ForEach(model.sources) { source in
+                            PickerRow(
+                                title: source.name,
+                                icon: sourceSymbol(for: source),
+                                selected: model.selectedSourceID == source.id,
+                                action: { model.selectSource(source.id) }
+                            )
+                        }
+                    }
                 }
             }
         }
-        .frame(height: listHeight(count: model.sources.count, rowHeight: 40))
     }
 
     private func transportCode(_ text: String) -> UInt32 {
@@ -229,7 +185,6 @@ struct PopoverView: View {
         if text.contains("homepod") { return "homepod" }
         if text.contains("macbook") || text.contains("imac") || text.contains("mac mini") || text.contains("macstudio") || text.contains("mac studio") { return "laptopcomputer" }
         if text.contains("display") || text.contains("monitor") { return "display" }
-        if source.outputChannels > 0, source.inputChannels == 0 { return "hifispeaker" }
         return "waveform"
     }
 
@@ -261,7 +216,7 @@ struct PopoverView: View {
     @ViewBuilder
     private var speakerSection: some View {
         if model.speakers.isEmpty {
-            Text(model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network." : "Looking for speakers…")
+            Text(model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network" : "Looking for speakers…")
                 .font(FontRamp.body())
                 .foregroundColor(Palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -270,12 +225,11 @@ struct PopoverView: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
+            deviceList(count: model.speakers.count) {
                 VStack(spacing: 4) {
                     ForEach(model.speakers) { speaker in
                         PickerRow(
                             title: speaker.name,
-                            meta: "",
                             icon: speakerSymbol(name: speaker.name, model: speaker.model),
                             selected: model.selectedSpeakerID == speaker.id,
                             action: { model.selectSpeaker(speaker.id) }
@@ -283,7 +237,6 @@ struct PopoverView: View {
                     }
                 }
             }
-            .frame(height: listHeight(count: model.speakers.count, rowHeight: 40))
         }
     }
 
@@ -292,34 +245,42 @@ struct PopoverView: View {
         if model.permissionsMissing {
             permissionsCard
         } else {
+            routeStrip(mode: routeMode)
             switch model.state {
-            case .connecting:
-                connectingStrip
-                primaryButton(title: "Stop lifting", enabled: true, topPadding: 12) {
-                    model.stopLifting()
-                }
-            case .lifting:
-                liveStrip
-                primaryButton(title: "Stop lifting", enabled: true, topPadding: 12) {
+            case .connecting, .lifting:
+                primaryButton(title: "Stop lifting", enabled: true) {
                     model.stopLifting()
                 }
             case .connectionLost:
-                warningStrip(title: "Connection lost", caption: "Reconnect to take the speaker back.")
-                primaryButton(title: "Reconnect", enabled: model.canStart, topPadding: 12) {
+                warningStrip(title: "Connection lost", caption: "Reconnect to take the speaker back")
+                    .padding(.top, 12)
+                primaryButton(title: "Reconnect", enabled: model.canStart) {
                     model.reconnect()
                 }
             case .permissionDenied:
-                permissionsCard
+                EmptyView()
             case .failed(let message):
                 warningStrip(title: "Failed to stream audio", caption: message)
-                primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 12) {
+                    .padding(.top, 12)
+                primaryButton(title: "Start lifting", enabled: model.canStart) {
                     model.beginLifting()
                 }
             case .idle:
-                primaryButton(title: "Start lifting", enabled: model.canStart, topPadding: 0) {
+                primaryButton(title: "Start lifting", enabled: model.canStart) {
                     model.beginLifting()
                 }
             }
+        }
+    }
+
+    private var routeMode: LiftRouteMode {
+        switch model.state {
+        case .connecting:
+            return .connecting
+        case .lifting:
+            return .lifting
+        default:
+            return .idle
         }
     }
 
@@ -335,14 +296,14 @@ struct PopoverView: View {
             }
             if model.microphonePermissionMissing {
                 permissionRow(
-                    description: "Airlift needs microphone access to capture audio.",
+                    description: "Microphone access lets Airlift capture audio",
                     buttonTitle: "Open Microphone Settings",
                     action: { model.openSystemSettings() }
                 )
             }
             if model.localNetworkBlocked {
                 permissionRow(
-                    description: "Airlift needs local network access to find speakers.",
+                    description: "Local Network access lets Airlift find speakers",
                     buttonTitle: "Open Local Network Settings",
                     action: { model.openLocalNetworkSettings() }
                 )
@@ -386,27 +347,16 @@ struct PopoverView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var liveStrip: some View {
-        HStack(spacing: 12) {
-            nodeTile(sourceNodeSymbol)
-            LiftRouteView(energy: model.level)
+    private func routeStrip(mode: LiftRouteMode) -> some View {
+        ZStack {
+            LiftRouteView(waveform: model.waveform, mode: mode)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-            nodeTile(speakerNodeSymbol)
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-    }
-
-    private var connectingStrip: some View {
-        HStack(spacing: 12) {
-            nodeTile(sourceNodeSymbol)
-            Text("Connecting…")
-                .font(FontRamp.body(.medium))
-                .foregroundColor(Palette.inkMuted)
-                .frame(maxWidth: .infinity)
-                .frame(height: 32)
-            nodeTile(speakerNodeSymbol)
+            HStack(spacing: 12) {
+                nodeTile(sourceNodeSymbol)
+                Spacer(minLength: 0)
+                nodeTile(speakerNodeSymbol)
+            }
         }
         .padding(.leading, 12)
         .padding(.trailing, 8)
@@ -439,7 +389,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .frame(width: 16, height: 16)
                     .foregroundColor(Palette.accentText)
                 Text(title)
@@ -456,9 +406,9 @@ struct PopoverView: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(Palette.accentSoft))
     }
 
-    private func primaryButton(title: String, enabled: Bool, topPadding: CGFloat, action: @escaping () -> Void) -> some View {
+    private func primaryButton(title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         PrimaryButton(title: title, enabled: enabled, action: action)
-            .padding(.top, topPadding)
+            .padding(.top, 12)
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -470,10 +420,35 @@ struct PopoverView: View {
             .padding(.bottom, 8)
     }
 
-    private func listHeight(count: Int, rowHeight: CGFloat) -> CGFloat {
-        let rows = min(count, 5)
-        guard rows > 0 else { return 0 }
-        return CGFloat(rows) * rowHeight + CGFloat(rows - 1) * 4
+    @ViewBuilder
+    private func deviceList<Content: View>(count: Int, @ViewBuilder content: () -> Content) -> some View {
+        if count > 5 {
+            ScrollView(.vertical, showsIndicators: false) {
+                content()
+            }
+            .frame(height: 216)
+            .scrollBounceBehavior(.basedOnSize)
+        } else {
+            content()
+        }
+    }
+}
+
+struct Wordmark: View {
+    private let offsets: [CGFloat] = [1.0, 0.2, 0.8, -0.8, -0.2, -1.6, -1.0]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 0) {
+            ForEach(Array("airlift".enumerated()), id: \.offset) { item in
+                Text(String(item.element))
+                    .font(FontRamp.title)
+                    .tracking(-0.4)
+                    .foregroundColor(Palette.accent)
+                    .offset(y: offsets[item.offset])
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Airlift")
     }
 }
 
@@ -486,7 +461,7 @@ struct MenuActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(FontRamp.body(.medium))
+                .font(FontRamp.body())
                 .foregroundColor(Palette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 32)
@@ -567,7 +542,6 @@ struct VolumeSlider: View {
 
 struct PickerRow: View {
     let title: String
-    let meta: String
     let icon: String
     let selected: Bool
     let action: () -> Void
@@ -578,32 +552,23 @@ struct PickerRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 iconTile
-                VStack(alignment: .leading, spacing: 4) {
-                    MarqueeText(
-                        text: title,
-                        font: FontRamp.body(.medium),
-                        color: Palette.ink,
-                        lineHeight: 18
-                    )
-                    if !meta.isEmpty {
-                        Text(meta)
-                            .font(FontRamp.caption())
-                            .foregroundColor(Palette.inkMuted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
+                MarqueeText(
+                    text: title,
+                    font: FontRamp.body(.medium),
+                    color: Palette.ink,
+                    lineHeight: 18
+                )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 SelectionDot(selected: selected)
             }
             .padding(.horizontal, 12)
-            .frame(height: meta.isEmpty ? 40 : 52)
+            .frame(height: 40)
             .contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: 6).fill(selected || hovering ? Palette.accentSoft : Color.clear))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .accessibilityLabel(meta.isEmpty ? title : "\(title), \(meta)")
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -697,180 +662,5 @@ struct PressButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && enabled ? 0.985 : 1)
             .brightness(configuration.isPressed && enabled ? -0.04 : 0)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
-    }
-}
-
-struct LiftRouteView: View {
-    let energy: CGFloat
-
-    var body: some View {
-        Canvas { context, size in
-            let scaleX = Double(size.width) / 203.0
-            let scaleY = Double(size.height) / 30.0
-
-            func map(_ x: Double, _ y: Double) -> CGPoint {
-                CGPoint(x: x * scaleX, y: y * scaleY)
-            }
-
-            let amplitude = 0.8 + Double(min(1, max(0, energy))) * 0.5
-
-            func wavePoint(_ t: Double) -> CGPoint {
-                let x = 4 + 196 * t
-                let base = 28 - 20 * sin(.pi * t)
-                let envelope = 3.1 * pow(max(0, sin(.pi * t)), 0.7) * amplitude
-                let y = base - envelope * sin(2 * .pi * 7 * t)
-                return map(x, max(1.5, min(28.5, y)))
-            }
-
-            func routePath(from start: Double, to end: Double) -> Path {
-                var path = Path()
-                let steps = 80
-                for index in 0...steps {
-                    let t = start + (end - start) * Double(index) / Double(steps)
-                    let point = wavePoint(t)
-                    if index == 0 {
-                        path.move(to: point)
-                    } else {
-                        path.addLine(to: point)
-                    }
-                }
-                return path
-            }
-
-            let style = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
-            let untraveledStyle = StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
-            let split = 0.6
-            context.stroke(routePath(from: 0.015, to: split), with: .color(Palette.accent), style: style)
-            context.stroke(routePath(from: split, to: 0.96), with: .color(Palette.accentLight), style: untraveledStyle)
-
-            let noseX = 4 + 196 * split + 5
-            let noseY = 28 - 20 * sin(.pi * split) + 3.5
-            let slope = -20 * Double.pi * cos(.pi * split) / 196
-            let angle = atan2(slope, 1)
-            let cosA = cos(angle)
-            let sinA = sin(angle)
-
-            func planePoint(_ x: Double, _ y: Double) -> CGPoint {
-                map(x * cosA - y * sinA + noseX, x * sinA + y * cosA + noseY)
-            }
-
-            let local: [(Double, Double)] = [(0, 0), (-24, -6.5), (-19, 0), (-24, 6.5)]
-            var plane = Path()
-            for (index, point) in local.enumerated() {
-                let mapped = planePoint(point.0, point.1)
-                if index == 0 {
-                    plane.move(to: mapped)
-                } else {
-                    plane.addLine(to: mapped)
-                }
-            }
-            plane.closeSubpath()
-            context.fill(plane, with: .color(Palette.accent))
-
-            var crease = Path()
-            crease.move(to: planePoint(local[0].0, local[0].1))
-            crease.addLine(to: planePoint(local[2].0, local[2].1))
-            context.stroke(crease, with: .color(Palette.ground), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct PopoverHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-private struct WidthPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-struct MarqueeText: View {
-    let text: String
-    let font: Font
-    let color: Color
-    let lineHeight: CGFloat
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var measuredWidth: CGFloat = 0
-    @State private var containerWidth: CGFloat = 0
-    @State private var offset: CGFloat = 0
-    @State private var scrolling = false
-    @State private var cycleTask: Task<Void, Never>?
-
-    var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width
-            ZStack(alignment: .leading) {
-                if scrolling {
-                    Text(text)
-                        .font(font)
-                        .foregroundColor(color)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .offset(x: -offset)
-                } else {
-                    Text(text)
-                        .font(font)
-                        .foregroundColor(color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Text(text)
-                    .font(font)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .opacity(0)
-                    .background(GeometryReader { inner in
-                        Color.clear.preference(key: WidthPreferenceKey.self, value: inner.size.width)
-                    })
-            }
-            .frame(width: width, alignment: .leading)
-            .clipped()
-            .onAppear {
-                containerWidth = width
-                updateCycle()
-            }
-            .onChange(of: width) { _, newWidth in
-                containerWidth = newWidth
-                updateCycle()
-            }
-            .onPreferenceChange(WidthPreferenceKey.self) { value in
-                if abs(value - measuredWidth) > 0.5 {
-                    measuredWidth = value
-                    updateCycle()
-                }
-            }
-        }
-        .frame(height: lineHeight)
-        .onDisappear { cycleTask?.cancel() }
-    }
-
-    private func updateCycle() {
-        cycleTask?.cancel()
-        scrolling = false
-        offset = 0
-
-        let overflow = measuredWidth - containerWidth
-        guard overflow > 1, !reduceMotion else { return }
-
-        let duration = max(0.9, Double(overflow) / 26.0)
-        cycleTask = Task { @MainActor in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                guard !Task.isCancelled else { return }
-                scrolling = true
-                withAnimation(.linear(duration: duration)) { offset = overflow }
-                try? await Task.sleep(nanoseconds: UInt64((duration + 1.4) * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeInOut(duration: 0.35)) { offset = 0 }
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled else { return }
-                scrolling = false
-            }
-        }
     }
 }

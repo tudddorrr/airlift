@@ -1,5 +1,9 @@
 import Foundation
 
+enum StreamFormat {
+    static let sampleRate = 44100
+}
+
 func fourCC(_ status: OSStatus) -> String {
     let value = UInt32(bitPattern: status)
     let bytes = [
@@ -23,11 +27,11 @@ enum CaptureError: Error {
     var message: String {
         switch self {
         case .permissionDenied:
-            return "Airlift doesn't have permission to capture audio."
+            return "Airlift doesn't have permission to capture audio"
         case .sourceUnavailable(let message):
             return message
         case .unsupportedFormat:
-            return "The audio tap reported a format Airlift can't read."
+            return "The audio device uses a format Airlift can't read"
         case .osStatus(let message):
             return message
         }
