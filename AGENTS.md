@@ -18,7 +18,7 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 - `src/PCMConverter.swift` converts device audio to the engine PCM format. `src/WAVRecorder.swift` writes 16-bit PCM WAV at the capture rate and channel count. `src/RecordCLI.swift` drives the record CLI.
 - `src/AirPlayBrowser.swift` discovers AirPlay 2 speakers. `src/AirPlayFeatures.swift` parses TXT feature bits. `src/SpeakerResolver.swift` resolves a Bonjour service to IPv4.
 - `src/Streamer.swift` spawns `cliairplay`, writes PCM to stdin, drives the cmdpipe FIFO, collects status and errors, and appends `~/Library/Logs/Airlift/session.log`.
-- `src/Theme.swift` holds `Palette` and `FontRamp`. `src/PopoverView.swift` holds the SwiftUI popover, buttons, warning strips and connecting strip. `src/LiftRouteView.swift` draws the lifting route and plane. `src/PlaneShape.swift` holds the plane path. `src/MenuBarIcon.swift` draws the animated menu bar connecting and lifting marks. `src/MarqueeText.swift` scrolls truncated names.
+- `src/Theme.swift` holds `Palette` and `FontRamp`. `src/Motion.swift` holds the shortcut feedback label and the motion primitives for the feedback label and collapsing device rows. `src/PopoverView.swift` holds the SwiftUI popover, buttons, warning strips and connecting strip. `src/LiftRouteView.swift` draws the lifting route and plane. `src/PlaneShape.swift` holds the plane path. `src/MenuBarIcon.swift` draws the animated menu bar connecting and lifting marks. `src/MarqueeText.swift` scrolls truncated names.
 - `src/AboutPanel.swift` holds the About dialog controller and view.
 - `src/StartAtLogin.swift` reads and changes the app's login item.
 - `src/AppIcon.svg` is the source for the generated `AppIcon.icns`.

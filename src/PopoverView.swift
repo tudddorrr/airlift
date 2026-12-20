@@ -4,6 +4,10 @@ import Combine
 
 private let menuShortcutWidth: CGFloat = 36
 private let shortcutFeedbackHold: UInt64 = 1_600_000_000
+private let deviceRowHeight: CGFloat = 40
+private let deviceRowSpacing: CGFloat = 4
+private let deviceListMaxHeight: CGFloat = 216
+
 
 struct MenuShortcut {
     let key: KeyEquivalent
@@ -66,14 +70,10 @@ private struct MenuShortcutAction: View {
     }
 }
 
-private struct ShortcutFeedback {
-    let text: String
-    let shortcut: String
-}
-
 struct PopoverView: View {
     var onHeightChange: ((CGFloat) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var hoveringMenu = false
     @State private var shortcutFeedback: ShortcutFeedback?
@@ -94,11 +94,16 @@ struct PopoverView: View {
     private func showShortcutFeedback(_ text: String, shortcut: MenuShortcut) {
         guard !showSettings else { return }
         feedbackTask?.cancel()
-        shortcutFeedback = ShortcutFeedback(text: text, shortcut: shortcut.label)
+        let feedback = ShortcutFeedback(text: text, shortcut: shortcut.label)
+        if shortcutFeedback == nil {
+            withAnimation(feedbackEnterAnimation) { shortcutFeedback = feedback }
+        } else if shortcutFeedback != feedback {
+            shortcutFeedback = feedback
+        }
         feedbackTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: shortcutFeedbackHold)
             guard !Task.isCancelled else { return }
-            shortcutFeedback = nil
+            withAnimation(feedbackExitAnimation) { shortcutFeedback = nil }
             feedbackTask = nil
         }
     }
@@ -106,7 +111,8 @@ struct PopoverView: View {
     private func clearShortcutFeedback() {
         feedbackTask?.cancel()
         feedbackTask = nil
-        shortcutFeedback = nil
+        guard shortcutFeedback != nil else { return }
+        withAnimation(feedbackExitAnimation) { shortcutFeedback = nil }
     }
 
     private var shortcutActions: some View {
@@ -269,10 +275,11 @@ struct PopoverView: View {
                         showSettings = true
                         clearShortcutFeedback()
                     } label: {
-                        ShortcutFlashLabel(text: shortcutFeedback.text, shortcut: shortcutFeedback.shortcut)
+                        ShortcutFlashLabel(feedback: shortcutFeedback)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(shortcutFeedback.text), \(shortcutFeedback.shortcut)")
+                    .transition(feedbackTransition(reduceMotion: reduceMotion))
                 }
             }
         }
@@ -283,7 +290,7 @@ struct PopoverView: View {
     }
 
     private var sourceList: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if model.sources.isEmpty {
                 Text("No audio devices found")
                     .font(FontRamp.body())
@@ -292,23 +299,25 @@ struct PopoverView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                deviceList(count: model.sources.count) {
-                    VStack(spacing: 4) {
-                        ForEach(model.sources) { source in
-                            PickerRow(
-                                title: source.name,
-                                icon: sourceSymbol(for: source),
-                                selected: model.selectedSourceID == source.id,
-                                hidden: model.isSourceHidden(source.id),
-                                action: { model.selectSource(source.id) },
-                                visibilityAction: { model.toggleSourceHidden(source.id) }
-                            )
-                        }
+                    .transition(.opacity)
+            }
+            deviceList(count: model.sources.count) {
+                VStack(spacing: deviceRowSpacing) {
+                    ForEach(model.sources) { source in
+                        PickerRow(
+                            title: source.name,
+                            icon: sourceSymbol(for: source),
+                            selected: model.selectedSourceID == source.id,
+                            hidden: model.isSourceHidden(source.id),
+                            action: { model.selectSource(source.id) },
+                            visibilityAction: { model.toggleSourceHidden(source.id) }
+                        )
+                        .transition(rowTransition(reduceMotion: reduceMotion, rowHeight: deviceRowHeight))
                     }
                 }
             }
         }
+        .animation(reduceMotion ? nil : deviceRowAnimation, value: model.sources.map(\.id))
     }
 
     private func sourceSymbol(for source: SourceItem) -> String {
@@ -329,18 +338,20 @@ struct PopoverView: View {
 
     @ViewBuilder
     private var speakerSection: some View {
-        if model.speakers.isEmpty {
-            Text(model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network" : "Looking for speakers…")
-                .font(FontRamp.body())
-                .foregroundColor(Palette.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.speakers.isEmpty {
+                Text(model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network" : "Looking for speakers…")
+                    .font(FontRamp.body())
+                    .foregroundColor(Palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            }
             deviceList(count: model.speakers.count) {
-                VStack(spacing: 4) {
+                VStack(spacing: deviceRowSpacing) {
                     ForEach(model.speakers) { speaker in
                         PickerRow(
                             title: speaker.name,
@@ -350,10 +361,12 @@ struct PopoverView: View {
                             action: { model.selectSpeaker(speaker.id) },
                             visibilityAction: { model.toggleSpeakerHidden(speaker.id) }
                         )
+                        .transition(rowTransition(reduceMotion: reduceMotion, rowHeight: deviceRowHeight))
                     }
                 }
             }
         }
+        .animation(reduceMotion ? nil : deviceRowAnimation, value: model.speakers.map(\.id))
     }
 
     @ViewBuilder
@@ -538,39 +551,17 @@ struct PopoverView: View {
             .padding(.bottom, 8)
     }
 
-    @ViewBuilder
     private func deviceList<Content: View>(count: Int, @ViewBuilder content: () -> Content) -> some View {
-        if count > 5 {
-            ScrollView(.vertical, showsIndicators: false) {
-                content()
-            }
-            .frame(height: 216)
-            .scrollBounceBehavior(.basedOnSize)
-        } else {
+        ScrollView(.vertical, showsIndicators: false) {
             content()
         }
+        .frame(height: deviceListHeight(count))
+        .scrollBounceBehavior(.basedOnSize)
     }
-}
 
-private struct ShortcutFlashLabel: View {
-    let text: String
-    let shortcut: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(text)
-                .font(FontRamp.caption(.semibold))
-                .foregroundColor(Palette.accentText)
-            Text(shortcut)
-                .font(FontRamp.caption())
-                .foregroundColor(Palette.inkMuted)
-        }
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 8)
-        .frame(height: 22)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.accentSoft))
-        .accessibilityElement(children: .combine)
+    private func deviceListHeight(_ count: Int) -> CGFloat {
+        let full = CGFloat(count) * deviceRowHeight + CGFloat(max(0, count - 1)) * deviceRowSpacing
+        return min(deviceListMaxHeight, full)
     }
 }
 
@@ -761,7 +752,7 @@ struct PickerRow: View {
             .accessibilityValue(hidden ? "Hidden" : "")
         }
         .padding(.horizontal, 12)
-        .frame(height: 40)
+        .frame(height: deviceRowHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 6).fill(rowHighlighted ? Palette.accentSoft : Color.clear))
     }
@@ -846,16 +837,5 @@ struct SecondaryButton: View {
         }
         .buttonStyle(PressButtonStyle(enabled: true))
         .onHover { hovering = $0 }
-    }
-}
-
-struct PressButtonStyle: ButtonStyle {
-    let enabled: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && enabled ? 0.985 : 1)
-            .brightness(configuration.isPressed && enabled ? -0.04 : 0)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

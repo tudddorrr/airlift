@@ -24,6 +24,7 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 - The selected source and speaker have no hide button. Airlift never selects a hidden row.
 - Airlift stores hidden ids across launches.
 - Show hidden devices sits in the settings menu and persists across launches. It starts off on first run. While it is on, Airlift lists hidden rows in list order.
+- Hiding, unhiding or toggling Show hidden devices fades and collapses or expands rows. The popover height eases with them. Lists clamp at 5 rows and scroll beyond that. With Reduce Motion on, rows and popover height change without animation.
 - The `--record` CLI ignores hidden ids.
 
 ## Permissions
@@ -42,5 +43,5 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 - Mute default output starts on and persists across launches. It mutes the Mac's default output while lifting and restores the prior mute state on stop, toggle off, failure, takeover or quit. ⇧⌘M toggles it while the popover is open.
 - Start at login starts off. Clicking a switch label flips its switch. A failed change returns the switch to the saved state and shows an alert.
 - Show hidden devices toggles with ⇧⌘H while the popover is open. ⌘Q quits.
-- A setting shortcut shows a header label in place of the menu dots. The label names the change and the shortcut, and clears on its own or when the settings menu opens. Clicking the label opens the settings menu. While the menu is open, the shortcut changes the switch without the label. A new shortcut replaces the label.
+- A setting shortcut shows a header label in place of the menu dots. The label names the change and the shortcut, clears on its own or when the settings menu opens, and fades and slides in and out from the trailing edge. Clicking the label opens the settings menu. While the menu is open, the shortcut changes the switch without the label. A new shortcut replaces the label text in place without animation and resets the hold. With Reduce Motion on, the label stays in place and fades.
 - The `--record` CLI in [README](../README.md#diagnostics) captures to WAV as a separate process, not the product stream. `--source` on an aggregate with no input channels reports that it has no audio input and exits 1. Once an input connects, recording uses it unchanged. The CLI restores output mute and finishes the WAV on stop, SIGINT or SIGTERM.
