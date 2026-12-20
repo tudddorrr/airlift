@@ -87,7 +87,7 @@ Exact colours and type values live in `Palette` and `FontRamp` in `src/Theme.swi
 
 The palette pairs light and dark tokens by role.
 
-- **Primary:** Bubblegum Berry (`#B83D7A`) carries the wordmark, live waveform, plane, primary button and switch on state. `primary-bright` tops the primary button gradient. Do not spread the accent across neutral surfaces or introduce a second brand hue.
+- **Primary:** Bubblegum Berry carries the wordmark, live waveform, plane, primary button and switch on state. `primary-bright` tops the primary button gradient. Do not spread the accent across neutral surfaces or introduce a second brand hue.
 - **Accent soft and accent text:** Soft accent fills warning strips, permission cards, hovered and selected rows, and untravelled waveform bars. Accent text carries warning titles and glyphs. Do not use accent text for ordinary body copy.
 - **Ground and surface:** Ground fills popovers, menus and icon tiles. Surface handles menu hover and pressed header controls. Keep these roles separate.
 - **Ink and ink muted:** Ink carries primary text and selected status dots. Ink muted carries section headings, metadata and empty states.

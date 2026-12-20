@@ -4,8 +4,6 @@ import Combine
 
 private let menuShortcutWidth: CGFloat = 36
 private let shortcutFeedbackHold: UInt64 = 1_600_000_000
-private let shortcutFeedbackEnter = 0.18
-private let shortcutFeedbackExit = 0.14
 
 struct MenuShortcut {
     let key: KeyEquivalent
@@ -25,6 +23,35 @@ private let muteShortcut = MenuShortcut(key: "m", modifiers: [.command, .shift])
 private let showHiddenShortcut = MenuShortcut(key: "h", modifiers: [.command, .shift])
 private let quitShortcut = MenuShortcut(key: "q", modifiers: .command)
 
+private let deviceSymbolRules: [(keywords: [String], symbol: String)] = [
+    (["homepod mini", "audioaccessory5", "audioaccessorysingle5"], "homepod.mini"),
+    (["homepod", "audioaccessory"], "homepod"),
+    (["apple tv", "appletv"], "tv"),
+    (["microphone", "mic"], "mic"),
+    (["speaker"], "hifispeaker"),
+    (["turntable", "record", "phono"], "opticaldisc"),
+    (["headphone", "airpods"], "headphones"),
+    (["macbook", "imac", "mac mini", "macmini", "mac studio", "macstudio", "mac16", "mac1"], "laptopcomputer"),
+    (["display", "monitor"], "display"),
+]
+
+private let displayTransportCodes: Set<UInt32> = Set(["hdmi", "dprt", "rscr"].map { text in
+    text.utf8.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+})
+
+private func deviceSymbol(name: String, transportType: UInt32? = nil, fallback: String) -> String {
+    if let transportType, displayTransportCodes.contains(transportType) {
+        return "display"
+    }
+    let text = name.lowercased()
+    if let rule = deviceSymbolRules.first(where: { rule in
+        rule.keywords.contains { keyword in text.contains(keyword) }
+    }) {
+        return rule.symbol
+    }
+    return fallback
+}
+
 private struct MenuShortcutAction: View {
     let shortcut: MenuShortcut
     let action: () -> Void
@@ -39,8 +66,7 @@ private struct MenuShortcutAction: View {
     }
 }
 
-private struct ShortcutFeedback: Equatable {
-    let id = UUID()
+private struct ShortcutFeedback {
     let text: String
     let shortcut: String
 }
@@ -48,13 +74,9 @@ private struct ShortcutFeedback: Equatable {
 struct PopoverView: View {
     var onHeightChange: ((CGFloat) -> Void)? = nil
     @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var hoveringMenu = false
     @State private var shortcutFeedback: ShortcutFeedback?
-    @State private var feedbackQueue: [ShortcutFeedback] = []
-    @State private var feedbackShown = false
-    @State private var feedbackExiting = false
     @State private var feedbackTask: Task<Void, Never>?
     @FocusState private var volumeFocused: Bool
 
@@ -71,65 +93,20 @@ struct PopoverView: View {
 
     private func showShortcutFeedback(_ text: String, shortcut: MenuShortcut) {
         guard !showSettings else { return }
-        let feedback = ShortcutFeedback(text: text, shortcut: shortcut.label)
-        guard shortcutFeedback != nil else {
-            startShortcutFeedback(feedback)
-            return
+        feedbackTask?.cancel()
+        shortcutFeedback = ShortcutFeedback(text: text, shortcut: shortcut.label)
+        feedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: shortcutFeedbackHold)
+            guard !Task.isCancelled else { return }
+            shortcutFeedback = nil
+            feedbackTask = nil
         }
-        feedbackQueue.append(feedback)
-        beginShortcutFeedbackExit()
     }
 
     private func clearShortcutFeedback() {
         feedbackTask?.cancel()
         feedbackTask = nil
-        feedbackQueue.removeAll()
         shortcutFeedback = nil
-        feedbackShown = false
-        feedbackExiting = false
-    }
-
-    private func startShortcutFeedback(_ feedback: ShortcutFeedback) {
-        feedbackTask?.cancel()
-        feedbackExiting = false
-        shortcutFeedback = feedback
-        feedbackShown = false
-
-        feedbackTask = Task { @MainActor in
-            await Task.yield()
-            guard !Task.isCancelled, shortcutFeedback?.id == feedback.id else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: shortcutFeedbackEnter)) {
-                feedbackShown = true
-            }
-            try? await Task.sleep(nanoseconds: shortcutFeedbackHold)
-            guard !Task.isCancelled, shortcutFeedback?.id == feedback.id else { return }
-            beginShortcutFeedbackExit()
-        }
-    }
-
-    private func beginShortcutFeedbackExit() {
-        guard shortcutFeedback != nil, !feedbackExiting else { return }
-        feedbackTask?.cancel()
-        feedbackExiting = true
-        withAnimation(reduceMotion ? nil : .easeIn(duration: shortcutFeedbackExit)) {
-            feedbackShown = false
-        }
-        let delay: UInt64 = reduceMotion ? 0 : UInt64(shortcutFeedbackExit * 1_000_000_000)
-        feedbackTask = Task { @MainActor in
-            if delay > 0 {
-                try? await Task.sleep(nanoseconds: delay)
-            }
-            guard !Task.isCancelled else { return }
-            feedbackExiting = false
-            if feedbackQueue.isEmpty {
-                shortcutFeedback = nil
-                feedbackTask = nil
-            } else {
-                let next = feedbackQueue.removeFirst()
-                feedbackTask = nil
-                startShortcutFeedback(next)
-            }
-        }
     }
 
     private var shortcutActions: some View {
@@ -295,8 +272,6 @@ struct PopoverView: View {
                         ShortcutFlashLabel(text: shortcutFeedback.text, shortcut: shortcutFeedback.shortcut)
                     }
                     .buttonStyle(.plain)
-                    .id(shortcutFeedback.id)
-                    .scaleEffect(feedbackShown ? 1 : 0.92, anchor: .trailing)
                     .accessibilityLabel("\(shortcutFeedback.text), \(shortcutFeedback.shortcut)")
                 }
             }
@@ -336,41 +311,12 @@ struct PopoverView: View {
         }
     }
 
-    private func transportCode(_ text: String) -> UInt32 {
-        text.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
-    }
-
     private func sourceSymbol(for source: SourceItem) -> String {
-        let text = source.name.lowercased()
-        let displayTransports = [transportCode("hdmi"), transportCode("dprt"), transportCode("rscr")]
-        if displayTransports.contains(source.transportType) {
-            return "display"
-        }
-        if text.contains("microphone") || text.contains("mic") { return "mic" }
-        if text.contains("speaker") { return "hifispeaker" }
-        if text.contains("turntable") || text.contains("record") || text.contains("phono") { return "opticaldisc" }
-        if text.contains("headphone") || text.contains("airpods") { return "headphones" }
-        if text.contains("homepod") { return "homepod" }
-        if text.contains("macbook") || text.contains("imac") || text.contains("mac mini") || text.contains("macstudio") || text.contains("mac studio") { return "laptopcomputer" }
-        if text.contains("display") || text.contains("monitor") { return "display" }
-        return "waveform"
+        deviceSymbol(name: source.name, transportType: source.transportType, fallback: "waveform")
     }
 
     private func speakerSymbol(name: String, model: String) -> String {
-        let text = "\(name) \(model)".lowercased()
-        if text.contains("homepod mini") || text.contains("audioaccessory5") || text.contains("audioaccessorysingle5") {
-            return "homepod.mini"
-        }
-        if text.contains("homepod") || text.contains("audioaccessory") {
-            return "homepod"
-        }
-        if text.contains("macbook") || text.contains("imac") || text.contains("mac mini") || text.contains("macmini") || text.contains("mac studio") || text.contains("macstudio") || text.contains("mac16") || text.contains("mac1") {
-            return "laptopcomputer"
-        }
-        if text.contains("apple tv") || text.contains("appletv") {
-            return "tv"
-        }
-        return "hifispeaker"
+        deviceSymbol(name: "\(name) \(model)", fallback: "hifispeaker")
     }
 
     private var divider: some View {
@@ -533,7 +479,9 @@ struct PopoverView: View {
     }
 
     private var sourceNodeSymbol: String {
-        if let source = model.selectedSource { return sourceSymbol(for: source) }
+        if let source = model.selectedSource {
+            return sourceSymbol(for: source)
+        }
         return "waveform"
     }
 

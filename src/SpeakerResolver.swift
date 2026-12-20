@@ -8,11 +8,6 @@ final class SpeakerResolver: NSObject, NetServiceDelegate {
     func resolve(name: String, completion: @escaping (String?) -> Void) {
         self.completion = completion
 
-        if SpeakerResolver.isIPv4(name) {
-            deliver(name)
-            return
-        }
-
         let service = NetService(domain: "local.", type: "_airplay._tcp.", name: name)
         self.service = service
         service.delegate = self
@@ -46,11 +41,6 @@ final class SpeakerResolver: NSObject, NetServiceDelegate {
                 completion(address)
             }
         }
-    }
-
-    private static func isIPv4(_ text: String) -> Bool {
-        var address = in_addr()
-        return inet_pton(AF_INET, text, &address) == 1
     }
 
     private static func ipv4Address(from addresses: [Data]?) -> String? {

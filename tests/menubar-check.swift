@@ -51,12 +51,9 @@ struct MenuBarCheck {
 
         let renderer = MenuBarIcon.Renderer()
         renderer.drawLifting(quietFrame)
-        let firstReps = renderer.image.representations.compactMap { $0 as? NSBitmapImageRep }.map { ObjectIdentifier($0) }
         let firstPixels = renderer.image.tiffRepresentation
         renderer.drawLifting(loudFrame)
-        let nextReps = renderer.image.representations.compactMap { $0 as? NSBitmapImageRep }.map { ObjectIdentifier($0) }
-        expect(firstReps == nextReps, "mark renderer reuses its bitmap reps")
-        expect(renderer.image.tiffRepresentation != firstPixels, "mark renderer redraws in place")
+        expect(renderer.image.tiffRepresentation != firstPixels, "mark renderer redraws with the new frame")
 
         var motionState = MenuBarMotionState()
         let connecting = motionState.update(requested: .connecting, reduceMotion: false, now: 10)

@@ -161,16 +161,7 @@ final class Streamer {
         run.stopRequested = true
         currentRun = nil
         clearActiveStdin(run)
-        run.stdin.close()
-        run.cmdPipe.close()
-
-        let process = run.process
-        if process.isRunning {
-            process.terminate()
-            Streamer.waitForTermination(process)
-        }
-        log.write("cliairplay exited status=\(process.isRunning ? "killed" : "\(process.terminationStatus)")")
-        try? FileManager.default.removeItem(atPath: run.tempDir)
+        finish(run, waitSynchronously: true)
     }
 
     private func abandon(_ run: EngineRun) {
@@ -179,20 +170,32 @@ final class Streamer {
             currentRun = nil
             clearActiveStdin(run)
         }
-        run.stdin.close()
-        run.cmdPipe.close()
+        finish(run, waitSynchronously: false)
+    }
 
+    private func finish(_ run: EngineRun, waitSynchronously: Bool) {
+        closeChannels(run)
         let process = run.process
         if process.isRunning {
             process.terminate()
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let record = { [weak self] in
             if process.isRunning {
                 Streamer.waitForTermination(process)
             }
             self?.log.write("cliairplay exited status=\(process.isRunning ? "killed" : "\(process.terminationStatus)")")
             try? FileManager.default.removeItem(atPath: run.tempDir)
         }
+        if waitSynchronously {
+            record()
+        } else {
+            DispatchQueue.global(qos: .userInitiated).async(execute: record)
+        }
+    }
+
+    private func closeChannels(_ run: EngineRun) {
+        run.stdin.close()
+        run.cmdPipe.close()
     }
 
     private static func waitForExit(_ process: Process, seconds: TimeInterval) {
@@ -211,8 +214,7 @@ final class Streamer {
     }
 
     private func processEnded(_ run: EngineRun) {
-        run.stdin.close()
-        run.cmdPipe.close()
+        closeChannels(run)
         try? FileManager.default.removeItem(atPath: run.tempDir)
         clearActiveStdin(run)
 
@@ -281,7 +283,7 @@ final class Streamer {
             run.audioBuffered = true
             startIfReady(run)
         } else if line.contains("[STATUS] connected") {
-            let firstConnect = Streamer.isFirstConnectLine(line, alreadyConnected: run.connected)
+            let firstConnect = !run.connected
             run.connected = true
             if !run.volumeSent {
                 run.volumeSent = true
@@ -333,10 +335,6 @@ final class Streamer {
 
     static func isNetworkGuidance(_ message: String) -> Bool {
         message.hasSuffix("is on the same network")
-    }
-
-    static func isFirstConnectLine(_ line: String, alreadyConnected: Bool) -> Bool {
-        line.contains("[STATUS] connected") && !alreadyConnected
     }
 
     static func isNetworkFailure(_ line: String) -> Bool {
