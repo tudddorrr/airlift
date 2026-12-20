@@ -15,14 +15,14 @@ Airlift sends one audio input device from Audio MIDI Setup to an AirPlay 2 speak
 You need macOS 14.4 or later with the Xcode command line tools.
 
 ```sh
-./build.sh
+./scripts/build.sh
 open Airlift.app
 ```
 
 Run the checks with:
 
 ```sh
-./tests/check.sh
+./scripts/check.sh
 ```
 
 ## Diagnostics

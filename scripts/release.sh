@@ -26,7 +26,7 @@ fi
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 
-SIGN_ID="$SIGN_ID" ./build.sh
+SIGN_ID="$SIGN_ID" ./scripts/build.sh
 
 AUTH=(--keychain-profile "${NOTARY_PROFILE:-airlift}")
 if [ -n "${NOTARY_APPLE_ID:-}" ] && [ -n "${NOTARY_TEAM_ID:-}" ] && [ -n "${NOTARY_PASSWORD:-}" ]; then

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-./build.sh
+./scripts/build.sh
 
 for binary in Airlift.app/Contents/MacOS/Airlift Airlift.app/Contents/Resources/cliairplay; do
   ARCHS="$(lipo -archs "$binary")"

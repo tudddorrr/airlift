@@ -11,4 +11,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run checks
-        run: ./tests/check.sh
+        run: ./scripts/check.sh

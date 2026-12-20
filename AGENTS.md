@@ -4,9 +4,9 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 
 ## Commands
 
-- `./build.sh` builds and signs `Airlift.app`. It fetches the engine when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both. `build.sh` lists Swift files explicitly.
+- `./scripts/build.sh` builds and signs `Airlift.app`. It fetches the engine when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both. `scripts/build.sh` lists Swift files explicitly.
 - `./scripts/fetch-engine.sh` downloads the pinned `cliairplay` for both Mac architectures, checks its SHA256, and runs `--check`.
-- `./tests/check.sh` builds the app, runs the feature-bit, PCM, stream error, speaker and toggle checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
+- `./scripts/check.sh` builds the app, runs the feature-bit, PCM, stream error, speaker and toggle checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
 - `Airlift.app/Contents/MacOS/Airlift --record <out.wav> [--source <name>] [--seconds <n>] [--mute]` writes a 16-bit PCM WAV at the capture rate and channel count for capture diagnostics. `--help` lists the options. It needs Microphone permission for the terminal host.
 - `open Airlift.app` launches the menu bar app. Quit comes from the header menu.
 
@@ -24,7 +24,6 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 - `src/AppIcon.svg` is the source for the generated `AppIcon.icns`. `src/menubar/*.svg` are the sources for the generated template status icons.
 - `src/Airlift.entitlements` carries the audio input entitlement for hardened runtime signing.
 - `scripts/release.sh` builds, notarizes, staples, verifies, tags and publishes a release. It needs a Developer ID Application certificate and a notarytool keychain profile or `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID` and `NOTARY_PASSWORD`.
-- Other files: `src/main.swift`, `src/OutputMute.swift`, `src/Support.swift`, `src/Info.plist`, `scripts/fetch-engine.sh`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`.
 - `Airlift.app/` and `vendor/` are generated and ignored. Do not edit them.
 - Docs: `DESIGN.md` holds tokens and design guidance. `docs/capture-and-discovery.md` covers sources, discovery, permissions, mute and the record CLI. `docs/streaming.md` covers the engine contract, routing, states, stop and logs.
 
@@ -37,7 +36,7 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 - Keep permissions aligned with `src/Info.plist`. The app owns the Local Network grant for its `cliairplay` child.
 - Keep `cliairplay` pinned to the version in `scripts/fetch-engine.sh` and bundled in `Contents/Resources`. Verify `--help` and the cmdpipe contract before changing version or flags. Never read a PATH `cliairplay`.
 - Quit and stop must leave no `cliairplay` running and restore output mute.
-- Update the matching doc when behavior, tokens, permissions or states change. Update `build.sh` and `tests/check.sh` when adding files or checks.
+- Update the matching doc when behavior, tokens, permissions or states change. Update `scripts/build.sh` and `scripts/check.sh` when adding files or checks.
 
 ## Testing notes
 
