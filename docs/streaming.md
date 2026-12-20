@@ -13,12 +13,13 @@ Airlift streams the picked source to the picked AirPlay 2 speaker through a bund
 
 - `cliairplay` does not discover speakers. Airlift resolves the picked Bonjour service to IPv4 and passes the numeric IP. A hostname alone can route differently because the engine fetches device info and can pick another route.
 - The engine runs AirPlay 2 with NTP timing and receives the speaker's TXT records. NTP avoids relying on PTP ports, and TXT records keep the engine's route matching in line with Apple's sender.
-- PCM feeds stdin as soon as capture starts. When the engine reports connected, Airlift sets the speaker volume. After the engine also reports audio buffered, Airlift schedules `ACTION=START` for a moment just ahead. The start instant is scheduled, not immediate.
+- Capture starts after the engine reports connected, and PCM feeds stdin as soon as capture starts. At connect, Airlift sets the speaker volume. After the engine also reports audio buffered, Airlift schedules `ACTION=START` for a moment just ahead. The start instant is scheduled, not immediate. Failed connect attempts and retries never open the microphone.
 - HomePod adds fixed buffering and end-to-end latency. Do not describe the stream as lip-synced for video.
 
 ## States and errors
 
 - The route strip between the source and speaker tiles stays visible in every state except Missing permissions. Idle shows static bars, connecting pulses them, and lifting shows the live waveform and plane.
+- The menu bar mark animates while connecting and lifting. Connecting pulses its three dots center-out, and lifting drives its three bars from live audio levels with a pulsing wave and a plane bob. The bars keep moving when the audio level is steady. Reduce Motion keeps the static connecting or lifting mark. Idle and lost marks stay static, and Stop returns the menu bar to the idle mark immediately.
 - Start lifting shows the connecting pulse until the engine reports playing, then the bars morph to the live waveform and the plane starts from the source icon. Stop lifting ends the stream and runs the stop animation.
 - Picking another source while streaming swaps the capture and converter without restarting the engine. Picking a source with no input channels stops the engine and waits for an input. A format change on the selected device rebuilds capture and converter. Device removal stops the stream and shows `<name> disconnected`, then selects the first source. Losing the selected device's input channels stops the stream and shows `<name> has no audio input`.
 - Picking another speaker restarts the stream on that speaker.

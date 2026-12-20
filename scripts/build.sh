@@ -34,7 +34,7 @@ sips -z 512 512 "$TMP/icon-1024.png" --out "$ICONSET/icon_512x512.png" >/dev/nul
 cp "$TMP/icon-1024.png" "$ICONSET/icon_512x512@2x.png"
 iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
 
-for state in idle connecting lifting lost; do
+for state in idle lost; do
   sips -s format png -z 18 18 "src/menubar/$state.svg" --out "$RES/menubar-$state.png" >/dev/null
   sips -s format png -z 36 36 "src/menubar/$state.svg" --out "$RES/menubar-$state@2x.png" >/dev/null
 done

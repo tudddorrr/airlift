@@ -2,6 +2,7 @@ import Foundation
 import Darwin
 
 enum StreamerEvent {
+    case connected
     case playing
     case receiverClosed
     case failed(String)
@@ -280,10 +281,14 @@ final class Streamer {
             run.audioBuffered = true
             startIfReady(run)
         } else if line.contains("[STATUS] connected") {
+            let firstConnect = Streamer.isFirstConnectLine(line, alreadyConnected: run.connected)
             run.connected = true
             if !run.volumeSent {
                 run.volumeSent = true
                 sendVolume(run: run)
+            }
+            if firstConnect {
+                onEvent?(.connected)
             }
             startIfReady(run)
         } else if line.contains("[STATUS] playing") {
@@ -328,6 +333,10 @@ final class Streamer {
 
     static func isNetworkGuidance(_ message: String) -> Bool {
         message.hasSuffix("is on the same network")
+    }
+
+    static func isFirstConnectLine(_ line: String, alreadyConnected: Bool) -> Bool {
+        line.contains("[STATUS] connected") && !alreadyConnected
     }
 
     static func isNetworkFailure(_ line: String) -> Bool {

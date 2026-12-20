@@ -55,6 +55,11 @@ final class Flag {
     }
 }
 
+func normalizedAudioLevel(_ level: Double, floorDecibels: Double = -55, rangeDecibels: Double = 50) -> Double {
+    let decibels = 20 * log10(max(0.00001, level))
+    return max(0, min(1, (decibels - floorDecibels) / rangeDecibels))
+}
+
 struct ToggleGate {
     private var lastAccepted: TimeInterval?
 

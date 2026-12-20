@@ -141,6 +141,7 @@ Motion explains state and live audio. Use eased, brief transitions and avoid bou
 - The plane and waveform show live activity. Idle and connecting states use muted marks; accent grows as audio becomes live.
 - State changes should morph or fade in place where possible instead of replacing the whole interface.
 - Stop transitions should resolve into the idle state and never generate new audio-looking movement after capture stops.
+- In the menu bar, connecting pulses its three dots center-out, and the lifting mark follows live audio with three pulsing bars and a plane bob so the bars keep moving at a steady level. Idle and lost marks stay still, and Reduce Motion keeps the static connecting and lifting marks.
 - Menus, dialogs and popovers open and close without theatrical effects.
 - Honour Reduce Motion. Replace travelling or pulsing motion with a static, legible state while keeping labels and selection clear.
 
@@ -166,7 +167,7 @@ Components share the tokens above and reuse the existing SwiftUI views instead o
 - **Popover controls**: `@src/PopoverView.swift` and `@src/MarqueeText.swift` for rows, selection dots, buttons, switches, volume slider and warning strips.
 - **Lifting route**: `@src/LiftRouteView.swift` for the waveform and plane.
 - **About dialog**: `@src/AboutPanel.swift` for the floating dialog card and close button.
-- **Icons**: `@src/AppIcon.svg` and `@src/menubar/idle.svg` for the app icon and template status marks.
+- **Icons**: `@src/AppIcon.svg` for the app icon and `@src/MenuBarIcon.swift` for the menu bar connecting and lifting marks.
 
 Component guidance:
 
