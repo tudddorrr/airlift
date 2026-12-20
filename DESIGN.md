@@ -171,7 +171,7 @@ Components share the tokens above and reuse the existing SwiftUI views instead o
 Component guidance:
 
 - Rows stay keyboard reachable and keep the selected dot readable.
-- Device rows use the icon tile for hide and unhide. Hovering the icon shows the hide glyph without highlighting the row. Hidden rows dim the name, keep the radio dot, and keep the device glyph until hover swaps it to the unhide glyph.
+- Device rows use the icon tile as the hide and unhide control, and the row stays unhighlighted while the pointer is on the tile. Hovering a visible row's tile shows the hide glyph. Hidden rows dim the name and radio dot with SwiftUI's disabled state, show the device glyph in a lighter tone, and swap to the eye glyph on hover. Hide and unhide eye glyphs use the full icon tone.
 - Settings menu rows show keyboard shortcuts in caption ink-muted beside the switch or at the trailing edge.
 - Shortcut feedback label: accent-soft fill, accent-text for the change and ink-muted caption for the shortcut.
 - Use the primary button for the main action and the fixed white secondary button for supporting actions.

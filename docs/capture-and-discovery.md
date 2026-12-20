@@ -20,10 +20,10 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 
 ## Hidden devices
 
-- Hovering a device icon tile swaps it for the hide button without highlighting the row. Clicking it hides that source or speaker from its list.
+- Clicking a device icon tile hides that source or speaker from its list. The tile is the hide and unhide control.
 - The selected source and speaker have no hide button. Airlift never selects a hidden row.
 - Airlift stores hidden ids across launches.
-- Show hidden devices sits in the settings menu and persists across launches. It starts off on first run. While it is on, Airlift shows hidden rows in list order with a dimmed name, the radio dot and an unhide button in the icon tile.
+- Show hidden devices sits in the settings menu and persists across launches. It starts off on first run. While it is on, Airlift lists hidden rows in list order.
 - The `--record` CLI ignores hidden ids.
 
 ## Permissions
