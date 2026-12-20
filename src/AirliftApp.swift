@@ -4,8 +4,8 @@ import Combine
 import QuartzCore
 
 extension Notification.Name {
-    static let airliftPopoverDidHide = Notification.Name("com.tudor.airlift.popoverDidHide")
-    static let airliftShowAbout = Notification.Name("com.tudor.airlift.showAbout")
+    static let airliftPopoverDidHide = Notification.Name("site.tscu.airlift.popoverDidHide")
+    static let airliftShowAbout = Notification.Name("site.tscu.airlift.showAbout")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

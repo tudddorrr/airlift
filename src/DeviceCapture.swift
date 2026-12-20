@@ -7,7 +7,7 @@ final class DeviceCapture {
 
     private var deviceID: AudioObjectID = 0
     private var ioProcID: AudioDeviceIOProcID?
-    private let queue = DispatchQueue(label: "com.tudor.airlift.device")
+    private let queue = DispatchQueue(label: "site.tscu.airlift.device")
 
     func prepare(source: SourceItem) throws -> AudioStreamBasicDescription {
         stop()

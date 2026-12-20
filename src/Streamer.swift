@@ -410,7 +410,7 @@ private final class EngineRun {
 }
 
 private final class StdinWriter {
-    private let queue = DispatchQueue(label: "com.tudor.airlift.engine-stdin")
+    private let queue = DispatchQueue(label: "site.tscu.airlift.engine-stdin")
     private let closed = Flag()
     private var handle: FileHandle?
 
@@ -443,7 +443,7 @@ private final class StdinWriter {
 
 private final class CmdPipe {
     private let path: String
-    private let queue = DispatchQueue(label: "com.tudor.airlift.cmdpipe")
+    private let queue = DispatchQueue(label: "site.tscu.airlift.cmdpipe")
     private let closed = Flag()
     private let log: (String) -> Void
     private var handle: FileHandle?
@@ -492,7 +492,7 @@ private final class CmdPipe {
 }
 
 private final class SessionLog {
-    private let queue = DispatchQueue(label: "com.tudor.airlift.session-log")
+    private let queue = DispatchQueue(label: "site.tscu.airlift.session-log")
     private let url: URL
     private let formatter: DateFormatter
     private var handle: FileHandle?

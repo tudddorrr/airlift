@@ -8,7 +8,7 @@ struct WAVWriteResult {
 }
 
 final class WAVRecorder {
-    private let queue = DispatchQueue(label: "com.tudor.airlift.recorder")
+    private let queue = DispatchQueue(label: "site.tscu.airlift.recorder")
     private let lock = NSLock()
     private var pending = Data()
     private var fileRef: ExtAudioFileRef?

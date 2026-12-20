@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>com.tudor.airlift</string>
+  <string>site.tscu.airlift</string>
   <key>CFBundleExecutable</key>
   <string>Airlift</string>
   <key>CFBundleName</key>
