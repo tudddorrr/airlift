@@ -61,7 +61,11 @@ final class StatusBarController: NSObject {
     private var contentHeight: CGFloat = 400
     private var resignObserver: NSObjectProtocol?
     private var aboutObserver: NSObjectProtocol?
+    private var reduceMotionObserver: NSObjectProtocol?
     private var stateObserver: AnyCancellable?
+    private var markTimer: Timer?
+    private var markMotion = MenuBarMotionState()
+    private let markRenderer = MenuBarIcon.Renderer()
     private let about = AboutPanelController()
     private var toggleGate = ToggleGate()
 
@@ -114,6 +118,15 @@ final class StatusBarController: NSObject {
             }
         updateStatusIcon(for: model.state)
 
+        reduceMotionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.model.isLifting else { return }
+            self.updateStatusIcon(for: self.model.state)
+        }
+
         aboutObserver = NotificationCenter.default.addObserver(
             forName: .airliftShowAbout,
             object: nil,
@@ -135,6 +148,9 @@ final class StatusBarController: NSObject {
         if let aboutObserver {
             NotificationCenter.default.removeObserver(aboutObserver)
         }
+        if let reduceMotionObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(reduceMotionObserver)
+        }
         close()
     }
 
@@ -149,6 +165,7 @@ final class StatusBarController: NSObject {
     }
 
     func close() {
+        stopMarkAnimation()
         hidePopover()
         about.close()
     }
@@ -205,31 +222,93 @@ final class StatusBarController: NSObject {
     }
 
     private func updateStatusIcon(for state: LiftingState) {
-        let name: String
         let label: String
         switch state {
         case .idle:
-            name = "menubar-idle"
             label = "Airlift"
         case .connecting:
-            name = "menubar-connecting"
             label = "Airlift, connecting"
         case .lifting:
-            name = "menubar-lifting"
             label = "Airlift, lifting"
         case .connectionLost:
-            name = "menubar-lost"
             label = "Airlift, connection lost"
         case .permissionDenied:
-            name = "menubar-lost"
             label = "Airlift, permissions missing"
         case .failed:
-            name = "menubar-lost"
             label = "Airlift, failed to stream audio"
         }
-        let image = menuBarImage(named: name)
-        statusItem.button?.image = image
         statusItem.button?.setAccessibilityLabel(label)
+        let motion = markMotion.update(
+            requested: requestedMotion(for: state),
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            now: ProcessInfo.processInfo.systemUptime
+        )
+        if motion != nil {
+            startMarkAnimation()
+        } else {
+            stopMarkAnimation()
+            statusItem.button?.image = staticMarkImage(for: state)
+        }
+    }
+
+    private func requestedMotion(for state: LiftingState) -> MenuBarMotion? {
+        switch state {
+        case .connecting:
+            return .connecting
+        case .lifting:
+            return .lifting
+        default:
+            return nil
+        }
+    }
+
+    private func staticMarkImage(for state: LiftingState) -> NSImage? {
+        switch state {
+        case .connecting:
+            return MenuBarIcon.connectingStaticImage()
+        case .lifting:
+            return MenuBarIcon.liftingStaticImage()
+        case .idle:
+            return menuBarImage(named: "menubar-idle")
+        case .connectionLost, .permissionDenied, .failed:
+            return menuBarImage(named: "menubar-lost")
+        }
+    }
+
+    private func startMarkAnimation() {
+        if markTimer != nil { return }
+        statusItem.button?.image = markRenderer.image
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.tickMarkAnimation()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        markTimer = timer
+        tickMarkAnimation()
+    }
+
+    private func stopMarkAnimation() {
+        markTimer?.invalidate()
+        markTimer = nil
+    }
+
+    private func tickMarkAnimation() {
+        guard let motion = markMotion.motion, let startedAt = markMotion.startedAt else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            updateStatusIcon(for: model.state)
+            return
+        }
+        guard requestedMotion(for: model.state) == motion else {
+            updateStatusIcon(for: model.state)
+            return
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+        switch motion {
+        case .connecting:
+            markRenderer.drawConnecting(MenuBarConnectAnimation.frame(time: elapsed))
+        case .lifting:
+            markRenderer.drawLifting(MenuBarLiftAnimation.frame(waveform: model.waveform, time: elapsed))
+        }
+        statusItem.button?.needsDisplay = true
     }
 
     private func menuBarImage(named name: String) -> NSImage? {

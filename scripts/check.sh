@@ -12,7 +12,7 @@ for binary in Airlift.app/Contents/MacOS/Airlift Airlift.app/Contents/Resources/
   echo "$ARCHS" | grep -q x86_64
 done
 
-for asset in AppIcon.icns menubar-idle.png menubar-idle@2x.png menubar-connecting.png menubar-connecting@2x.png menubar-lifting.png menubar-lifting@2x.png menubar-lost.png menubar-lost@2x.png; do
+for asset in AppIcon.icns menubar-idle.png menubar-idle@2x.png menubar-lost.png menubar-lost@2x.png; do
   test -s "Airlift.app/Contents/Resources/$asset"
 done
 
@@ -36,3 +36,7 @@ swiftc -O -swift-version 5 src/Support.swift src/AirPlayFeatures.swift src/AirPl
 
 swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/toggle-check.swift -o /tmp/airlift-toggle-check
 /tmp/airlift-toggle-check
+
+
+swiftc -O -swift-version 5 src/Support.swift src/PlaneShape.swift src/MenuBarIcon.swift tests/TestSupport.swift tests/menubar-check.swift -o /tmp/airlift-menubar-check -framework AppKit -framework SwiftUI
+/tmp/airlift-menubar-check

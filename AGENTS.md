@@ -6,7 +6,7 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 
 - `./scripts/build.sh` builds and signs `Airlift.app` from every `src/*.swift` file. It fetches the engine when `vendor/cliairplay` is missing, bundles the engine in `Contents/Resources`, and signs both.
 - `./scripts/fetch-engine.sh` downloads the pinned `cliairplay` for both Mac architectures, checks its SHA256, and runs `--check`.
-- `./scripts/check.sh` builds the app, runs the feature-bit, hidden-device, PCM, stream error, speaker and toggle checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
+- `./scripts/check.sh` builds the app, runs the feature-bit, hidden-device, PCM, stream error, speaker, toggle and menu bar checks, and checks that the universal binaries and bundled assets exist. It needs no Microphone permission.
 - `Airlift.app/Contents/MacOS/Airlift --record <out.wav> [--source <name>] [--seconds <n>] [--mute]` writes a 16-bit PCM WAV at the capture rate and channel count for capture diagnostics. `--help` lists the options. It needs Microphone permission for the terminal host.
 - `open Airlift.app` launches the menu bar app. If it is already running, it opens the popover. Quit comes from the header menu.
 
@@ -18,10 +18,10 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 - `src/PCMConverter.swift` converts device audio to the engine PCM format. `src/WAVRecorder.swift` writes 16-bit PCM WAV at the capture rate and channel count. `src/RecordCLI.swift` drives the record CLI.
 - `src/AirPlayBrowser.swift` discovers AirPlay 2 speakers. `src/AirPlayFeatures.swift` parses TXT feature bits. `src/SpeakerResolver.swift` resolves a Bonjour service to IPv4.
 - `src/Streamer.swift` spawns `cliairplay`, writes PCM to stdin, drives the cmdpipe FIFO, collects status and errors, and appends `~/Library/Logs/Airlift/session.log`.
-- `src/Theme.swift` holds `Palette` and `FontRamp`. `src/PopoverView.swift` holds the SwiftUI popover, buttons, warning strips and connecting strip. `src/LiftRouteView.swift` draws the lifting route and plane. `src/MarqueeText.swift` scrolls truncated names.
+- `src/Theme.swift` holds `Palette` and `FontRamp`. `src/PopoverView.swift` holds the SwiftUI popover, buttons, warning strips and connecting strip. `src/LiftRouteView.swift` draws the lifting route and plane. `src/PlaneShape.swift` holds the plane path. `src/MenuBarIcon.swift` draws the animated menu bar connecting and lifting marks. `src/MarqueeText.swift` scrolls truncated names.
 - `src/AboutPanel.swift` holds the About dialog controller and view.
 - `src/StartAtLogin.swift` reads and changes the app's login item.
-- `src/AppIcon.svg` is the source for the generated `AppIcon.icns`. `src/menubar/*.svg` are the sources for the generated template status icons.
+- `src/AppIcon.svg` is the source for the generated `AppIcon.icns`.
 - `src/Airlift.entitlements` carries the audio input entitlement for hardened runtime signing.
 - `scripts/release.sh` builds, notarizes, staples, verifies, tags and publishes a release. It needs a Developer ID Application certificate and a notarytool keychain profile or `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID` and `NOTARY_PASSWORD`.
 - `Airlift.app/` and `vendor/` are generated and ignored. Do not edit them.

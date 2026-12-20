@@ -46,6 +46,7 @@ final class AppModel: ObservableObject {
     private var discoveredSpeakers: [SpeakerDevice] = []
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
+    private var pendingSource: SourceItem?
     private var startID = 0
     private var connectRetryCount = 0
     private var connectRetryTask: DispatchWorkItem?
@@ -149,6 +150,7 @@ final class AppModel: ObservableObject {
         activeResolver = nil
         capture.stop()
         capture.onBuffer = nil
+        pendingSource = nil
         stopWaveformTimer()
         resetWaveform()
         streamer.kill()
@@ -397,7 +399,7 @@ final class AppModel: ObservableObject {
         guard startID == currentID else { return }
         do {
             try streamer.start(ip: ip, txt: speaker.txtArgument, speakerName: speaker.name, volume: speakerVolume)
-            try attachCapture(source: source)
+            pendingSource = source
         } catch {
             failActive(error, stopEngine: true)
         }
@@ -438,6 +440,15 @@ final class AppModel: ObservableObject {
 
     private func handleStreamerEvent(_ event: StreamerEvent) {
         switch event {
+        case .connected:
+            if isLifting, state == .connecting, let source = pendingSource {
+                pendingSource = nil
+                do {
+                    try attachCapture(source: source)
+                } catch {
+                    failActive(error, stopEngine: true)
+                }
+            }
         case .playing:
             if isLifting {
                 state = .lifting
@@ -512,6 +523,7 @@ final class AppModel: ObservableObject {
         capture.onBuffer = nil
         captureFormat = nil
         activeSourceName = nil
+        pendingSource = nil
         stopWaveformTimer()
     }
 
