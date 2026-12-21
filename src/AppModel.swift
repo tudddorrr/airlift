@@ -32,7 +32,7 @@ final class AppModel: ObservableObject {
     private(set) var isRequestingPermission = false
     private var browserAwaitingLocalNetwork = false
     private var engineAwaitingLocalNetwork = false
-    @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
+    private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
 
     private static let waveformPointCount = 128
     private static let maxConnectRetries = 5

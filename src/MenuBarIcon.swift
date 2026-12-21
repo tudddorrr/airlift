@@ -129,9 +129,10 @@ enum MenuBarIcon {
         connectingImage(frame: MenuBarConnectFrame(dotScales: [1, 1, 1], dotOpacities: [1, 1, 1]))
     }
 
-    fileprivate static func drawLifting(in cg: CGContext, frame: MenuBarLiftFrame) {
-        drawPlane(in: cg, offset: frame.planeOffset)
-        cg.setFillColor(CGColor(gray: 0, alpha: 1))
+    static func drawLifting(in cg: CGContext, frame: MenuBarLiftFrame, color: CGColor = CGColor(gray: 0, alpha: 1)) {
+        drawPlane(in: cg, offset: frame.planeOffset, color: color)
+        cg.setFillColor(color)
+        cg.setAlpha(1)
         for (index, height) in frame.barHeights.enumerated() {
             let rect = CGRect(
                 x: barXs[index],
@@ -144,8 +145,9 @@ enum MenuBarIcon {
         }
     }
 
-    fileprivate static func drawConnecting(in cg: CGContext, frame: MenuBarConnectFrame) {
-        drawPlane(in: cg, offset: 0)
+    static func drawConnecting(in cg: CGContext, frame: MenuBarConnectFrame, color: CGColor = CGColor(gray: 0, alpha: 1)) {
+        drawPlane(in: cg, offset: 0, color: color)
+        cg.setFillColor(color)
         for index in dotXs.indices {
             let radius = dotRadius * frame.dotScales[index]
             let rect = CGRect(
@@ -154,13 +156,15 @@ enum MenuBarIcon {
                 width: radius * 2,
                 height: radius * 2
             )
-            cg.setFillColor(CGColor(gray: 0, alpha: frame.dotOpacities[index]))
+            cg.setAlpha(frame.dotOpacities[index])
             cg.fillEllipse(in: rect)
         }
+        cg.setAlpha(1)
     }
 
-    private static func drawPlane(in cg: CGContext, offset: CGFloat) {
-        cg.setFillColor(CGColor(gray: 0, alpha: 1))
+    private static func drawPlane(in cg: CGContext, offset: CGFloat, color: CGColor) {
+        cg.setFillColor(color)
+        cg.setAlpha(1)
         // Matches translate(4.9 1.4) scale(0.155) rotate(-6 28 28) in src/menubar/lifting.svg.
         let transform = CGAffineTransform(translationX: 9.24, y: 5.74 + offset)
             .rotated(by: -6 * .pi / 180)
