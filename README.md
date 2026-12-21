@@ -6,9 +6,9 @@ Airlift redirects audio input to AirPlay2 speakers.
 
 ## Install
 
-1. Download the latest `Airlift.dmg` from [Releases](https://github.com/tudddorrr/airlift/releases).
-2. Open the dmg and drag `Airlift.app` to Applications.
-3. Open Airlift, pick a Source + Speaker then start lifting.
+1. Download the latest [`Airlift.dmg`](https://github.com/tudddorrr/airlift/releases)
+2. Install Airlift
+3. Pick a Source and Speaker
 
 ## Build from source
 
@@ -43,4 +43,6 @@ Airlift.app/Contents/MacOS/Airlift --record out.wav --source "Device Name" --sec
 
 ## License
 
-Airlift is licensed under GPL-3.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bundled `cliairplay` comes from [music-assistant/airplay-cli](https://github.com/music-assistant/airplay-cli).
+Airlift is licensed under GPL-3.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The bundled `cliairplay` comes from [music-assistant/airplay-cli](https://github.com/music-assistant/airplay-cli).
