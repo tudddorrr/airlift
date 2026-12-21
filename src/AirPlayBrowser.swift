@@ -49,6 +49,7 @@ func retentionAfterDiscovery(
 final class AirPlayBrowser {
     var onUpdate: (([SpeakerDevice], Bool) -> Void)?
     var onNetworkBlocked: ((Bool) -> Void)?
+    var onPermissionPrompt: ((Bool) -> Void)?
 
     private var browser: NWBrowser?
     private var settleWork: DispatchWorkItem?
@@ -73,6 +74,7 @@ final class AirPlayBrowser {
         settled = false
         latest = []
         onNetworkBlocked?(false)
+        onPermissionPrompt?(true)
 
         let parameters = NWParameters()
         parameters.includePeerToPeer = false
@@ -85,8 +87,12 @@ final class AirPlayBrowser {
             switch state {
             case .ready:
                 self?.onNetworkBlocked?(false)
+                self?.onPermissionPrompt?(false)
             case .waiting(_), .failed(_):
                 self?.onNetworkBlocked?(true)
+                self?.onPermissionPrompt?(false)
+            case .cancelled:
+                self?.onPermissionPrompt?(false)
             default:
                 break
             }
@@ -108,6 +114,7 @@ final class AirPlayBrowser {
         settleWork = nil
         browser?.cancel()
         browser = nil
+        onPermissionPrompt?(false)
     }
 
     private func handle(_ results: Set<NWBrowser.Result>) {

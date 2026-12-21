@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
     private(set) var isRequestingPermission = false
+    private(set) var isRequestingLocalNetwork = false
     @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
 
     private static let waveformPointCount = 128
@@ -110,6 +111,9 @@ final class AppModel: ObservableObject {
         }
         browser.onNetworkBlocked = { [weak self] blocked in
             self?.localNetworkBlocked = blocked
+        }
+        browser.onPermissionPrompt = { [weak self] active in
+            self?.isRequestingLocalNetwork = active
         }
         streamer.onEvent = { [weak self] event in
             self?.handleStreamerEvent(event)
