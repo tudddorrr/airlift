@@ -6,9 +6,17 @@ enum LiftRouteMode: Equatable {
     case lifting
 }
 
+enum LiftRouteTimeline {
+    static func isPaused(mode: LiftRouteMode, isVisible: Bool, reduceMotion: Bool, settling: Bool) -> Bool {
+        if reduceMotion || !isVisible { return true }
+        return mode == .idle && !settling
+    }
+}
+
 struct LiftRouteView: View {
     let waveform: [CGFloat]
     let mode: LiftRouteMode
+    let isVisible: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var connectStart = Date()
@@ -22,6 +30,8 @@ struct LiftRouteView: View {
     @State private var finishStartDate: Date?
     @State private var finishStartPhase = 0.0
     @State private var finishSeed = 0.0
+    @State private var settling = false
+    @State private var settleTask: Task<Void, Never>?
 
     private static let barCount = 32
     private static let tileSize: CGFloat = 24
@@ -33,9 +43,16 @@ struct LiftRouteView: View {
     private static let connectDelay = 0.075
     private static let attackDuration = 0.05
     private static let idleHeight = 6.0
+    private static let stopFallDelay = 0.30
+    private static let stopFallDuration = 0.75
+    // Covers the stop transition plus a frame of margin before the timeline pauses.
+    private static let stopAnimationDuration = stopFallDelay + stopFallDuration + 0.05
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(
+            minimumInterval: 1.0 / 60.0,
+            paused: LiftRouteTimeline.isPaused(mode: mode, isVisible: isVisible, reduceMotion: reduceMotion, settling: settling)
+        )) { timeline in
             Canvas { context, size in
                 let logicalHeight = 32.0
                 let sideInset = Double(Self.tileSize + Self.barGap)
@@ -208,8 +225,8 @@ struct LiftRouteView: View {
                 } else if mode == .idle, previousMode == .lifting, let finishStartDate {
                     let stopElapsed = reduceMotion ? 10.0 : max(0, now.timeIntervalSince(finishStartDate))
                     let glideDuration = 0.75
-                    let fallDelay = 0.30
-                    let fallDuration = 0.75
+                    let fallDelay = Self.stopFallDelay
+                    let fallDuration = Self.stopFallDuration
                     if stopElapsed < fallDelay + fallDuration {
                         let eps = 0.002
                         let normalSpeed = 1.0 / Self.travel
@@ -278,10 +295,25 @@ struct LiftRouteView: View {
                     finishStartPhase = min(1, time / Self.cycle)
                     finishSeed = Double(pass)
                 }
+                beginSettle()
+            } else if newMode != .idle {
+                settleTask?.cancel()
+                settleTask = nil
+                settling = false
             }
         }
         .accessibilityHidden(true)
         .frame(height: 32, alignment: .top)
+    }
+
+    private func beginSettle() {
+        settleTask?.cancel()
+        settling = true
+        settleTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(Self.stopAnimationDuration * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            settling = false
+        }
     }
 
     private static func connectPulse(elapsed: Double, index: Double, centerIndex: Double) -> (height: Double, alpha: Double) {

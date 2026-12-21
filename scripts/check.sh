@@ -40,3 +40,6 @@ swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/toggl
 
 swiftc -O -swift-version 5 src/Support.swift src/PlaneShape.swift src/MenuBarIcon.swift tests/TestSupport.swift tests/menubar-check.swift -o /tmp/airlift-menubar-check -framework AppKit -framework SwiftUI
 /tmp/airlift-menubar-check
+
+swiftc -O -swift-version 5 src/Support.swift src/Theme.swift src/PlaneShape.swift src/LiftRouteView.swift tests/TestSupport.swift tests/lift-route-check.swift -o /tmp/airlift-lift-route-check -framework AppKit -framework SwiftUI
+/tmp/airlift-lift-route-check
