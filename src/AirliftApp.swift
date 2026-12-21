@@ -34,6 +34,19 @@ class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+private final class MarkLayer: CALayer {
+    var drawMark: ((CGContext) -> Void)?
+
+    override func draw(in cg: CGContext) {
+        cg.clear(bounds)
+        cg.saveGState()
+        cg.translateBy(x: 0, y: bounds.height)
+        cg.scaleBy(x: 1, y: -1)
+        drawMark?(cg)
+        cg.restoreGState()
+    }
+}
+
 func configureFloatingPanel(_ panel: NSPanel, hasShadow: Bool, movable: Bool) {
     panel.backgroundColor = .clear
     panel.isOpaque = false
@@ -70,8 +83,8 @@ final class StatusBarController: NSObject {
     private var reduceMotionObserver: NSObjectProtocol?
     private var stateObserver: AnyCancellable?
     private var markTimer: Timer?
+    private var markLayer: MarkLayer?
     private var markMotion = MenuBarMotionState()
-    private let markRenderer = MenuBarIcon.Renderer()
     private let about = AboutPanelController()
     private var toggleGate = ToggleGate()
 
@@ -346,7 +359,15 @@ final class StatusBarController: NSObject {
 
     private func startMarkAnimation() {
         if markTimer != nil { return }
-        statusItem.button?.image = markRenderer.image
+        if let button = statusItem.button {
+            button.image = nil
+            button.wantsLayer = true
+            let layer = MarkLayer()
+            layer.frame = NSRect(x: (button.bounds.width - 18) / 2, y: (button.bounds.height - 18) / 2, width: 18, height: 18)
+            layer.contentsScale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+            button.layer?.addSublayer(layer)
+            markLayer = layer
+        }
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             self?.tickMarkAnimation()
         }
@@ -358,6 +379,8 @@ final class StatusBarController: NSObject {
     private func stopMarkAnimation() {
         markTimer?.invalidate()
         markTimer = nil
+        markLayer?.removeFromSuperlayer()
+        markLayer = nil
     }
 
     private func tickMarkAnimation() {
@@ -371,13 +394,21 @@ final class StatusBarController: NSObject {
             return
         }
         let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+        var tint = CGColor(gray: 0, alpha: 1)
+        if let button = statusItem.button {
+            button.effectiveAppearance.performAsCurrentDrawingAppearance {
+                tint = NSColor.labelColor.cgColor
+            }
+        }
         switch motion {
         case .connecting:
-            markRenderer.drawConnecting(MenuBarConnectAnimation.frame(time: elapsed))
+            let frame = MenuBarConnectAnimation.frame(time: elapsed)
+            markLayer?.drawMark = { cg in MenuBarIcon.drawConnecting(in: cg, frame: frame, color: tint) }
         case .lifting:
-            markRenderer.drawLifting(MenuBarLiftAnimation.frame(waveform: model.waveform, time: elapsed))
+            let frame = MenuBarLiftAnimation.frame(waveform: model.waveform, time: elapsed)
+            markLayer?.drawMark = { cg in MenuBarIcon.drawLifting(in: cg, frame: frame, color: tint) }
         }
-        statusItem.button?.needsDisplay = true
+        markLayer?.setNeedsDisplay()
     }
 
     private func menuBarImage(named name: String) -> NSImage? {

@@ -478,7 +478,7 @@ struct PopoverView: View {
 
     private func routeStrip(mode: LiftRouteMode) -> some View {
         ZStack {
-            LiftRouteView(waveform: model.waveform, mode: mode, isVisible: model.popoverVisible)
+            LiftRouteView(waveform: { model.waveform }, mode: mode, isVisible: model.popoverVisible)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
             HStack(spacing: 12) {
