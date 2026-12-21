@@ -40,8 +40,6 @@ private final class MarkLayer: CALayer {
     override func draw(in cg: CGContext) {
         cg.clear(bounds)
         cg.saveGState()
-        cg.translateBy(x: 0, y: bounds.height)
-        cg.scaleBy(x: 1, y: -1)
         drawMark?(cg)
         cg.restoreGState()
     }
