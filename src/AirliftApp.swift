@@ -101,7 +101,7 @@ final class StatusBarController: NSObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
+            guard let self, !self.model.isRequestingPermission else { return }
             if let button = self.statusItem.button, let window = button.window {
                 let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
                 if rect.contains(NSEvent.mouseLocation) {

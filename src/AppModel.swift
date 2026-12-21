@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var startAtLogin = false
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
+    private(set) var isRequestingPermission = false
     @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
 
     private static let waveformPointCount = 128
@@ -47,6 +48,7 @@ final class AppModel: ObservableObject {
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
     private var pendingSource: SourceItem?
+    private var permissionWaiters: [(Bool) -> Void] = []
     private var startID = 0
     private var connectRetryCount = 0
     private var connectRetryTask: DispatchWorkItem?
@@ -294,6 +296,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func requestMicrophoneAccess(_ completion: @escaping (Bool) -> Void) {
+        permissionWaiters.append(completion)
+        guard !isRequestingPermission else { return }
+        isRequestingPermission = true
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isRequestingPermission = false
+                let waiters = self.permissionWaiters
+                self.permissionWaiters = []
+                for waiter in waiters {
+                    waiter(granted)
+                }
+            }
+        }
+    }
+
     func refreshPermissionState() {
         startAtLogin = loginItem.isEnabled
         if !isLifting,
@@ -307,11 +326,9 @@ final class AppModel: ObservableObject {
                 state = .idle
             }
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
-                    guard let self, !self.isLifting else { return }
-                    self.state = granted ? .idle : .permissionDenied
-                }
+            requestMicrophoneAccess { [weak self] granted in
+                guard let self, !self.isLifting else { return }
+                self.state = granted ? .idle : .permissionDenied
             }
         case .denied, .restricted:
             if !isLifting {
@@ -363,14 +380,12 @@ final class AppModel: ObservableObject {
         case .authorized:
             beginStreaming(source: source, speaker: speaker)
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if granted {
-                        self.beginStreaming(source: source, speaker: speaker)
-                    } else {
-                        self.handle(.permissionDenied)
-                    }
+            requestMicrophoneAccess { [weak self] granted in
+                guard let self else { return }
+                if granted {
+                    self.beginStreaming(source: source, speaker: speaker)
+                } else {
+                    self.handle(.permissionDenied)
                 }
             }
         default:
