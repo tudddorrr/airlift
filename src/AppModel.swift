@@ -29,7 +29,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
     private(set) var isRequestingPermission = false
-    private(set) var isRequestingLocalNetwork = false
+    private var browserAwaitingLocalNetwork = false
+    private var engineAwaitingLocalNetwork = false
     @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
 
     private static let waveformPointCount = 128
@@ -59,6 +60,10 @@ final class AppModel: ObservableObject {
     private let waveformLock = NSLock()
     private var waveformRing = Array(repeating: Float(0), count: AppModel.waveformPointCount)
     private var started = false
+
+    var isRequestingLocalNetwork: Bool {
+        browserAwaitingLocalNetwork || engineAwaitingLocalNetwork
+    }
 
     var isLifting: Bool {
         switch state {
@@ -113,7 +118,7 @@ final class AppModel: ObservableObject {
             self?.localNetworkBlocked = blocked
         }
         browser.onPermissionPrompt = { [weak self] active in
-            self?.isRequestingLocalNetwork = active
+            self?.browserAwaitingLocalNetwork = active
         }
         streamer.onEvent = { [weak self] event in
             self?.handleStreamerEvent(event)
@@ -400,6 +405,7 @@ final class AppModel: ObservableObject {
     private func beginStreaming(source: SourceItem, speaker: SpeakerDevice) {
         connectRetryTask?.cancel()
         connectRetryTask = nil
+        engineAwaitingLocalNetwork = true
         let currentID = beginLiftSession(source: source, speaker: speaker)
         let resolver = SpeakerResolver()
         activeResolver = resolver
@@ -460,6 +466,7 @@ final class AppModel: ObservableObject {
     private func handleStreamerEvent(_ event: StreamerEvent) {
         switch event {
         case .connected:
+            engineAwaitingLocalNetwork = false
             if isLifting, state == .connecting, let source = pendingSource {
                 pendingSource = nil
                 do {
@@ -469,14 +476,17 @@ final class AppModel: ObservableObject {
                 }
             }
         case .playing:
+            engineAwaitingLocalNetwork = false
             if isLifting {
                 state = .lifting
             }
         case .receiverClosed:
+            engineAwaitingLocalNetwork = false
             if isLifting {
                 finishActive(.connectionLost)
             }
         case .failed(let message):
+            engineAwaitingLocalNetwork = false
             if isLifting {
                 if state == .connecting,
                    Streamer.isNetworkGuidance(message),
@@ -507,6 +517,7 @@ final class AppModel: ObservableObject {
 
     private func finishActive(_ newState: LiftingState, stopEngine: Bool = false) {
         startID += 1
+        engineAwaitingLocalNetwork = false
         connectRetryTask?.cancel()
         connectRetryTask = nil
         connectRetryCount = 0
@@ -556,6 +567,7 @@ final class AppModel: ObservableObject {
         if isLifting {
             finishActive(newState, stopEngine: true)
         } else {
+            engineAwaitingLocalNetwork = false
             state = newState
         }
     }
