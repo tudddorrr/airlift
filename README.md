@@ -25,7 +25,7 @@ Run the checks with:
 ./scripts/check.sh
 ```
 
-### Doop designs
+## Doop designs
 
 Airlift was designed in [Doop](https://doop.design). The designs are [available here](https://doop.design/c/ZF2JYNiAZf).
 
