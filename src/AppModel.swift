@@ -28,6 +28,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var startAtLogin = false
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
+    private(set) var isRequestingPermission = false
+    private var browserAwaitingLocalNetwork = false
+    private var engineAwaitingLocalNetwork = false
     @Published private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
 
     private static let waveformPointCount = 128
@@ -47,6 +50,7 @@ final class AppModel: ObservableObject {
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
     private var pendingSource: SourceItem?
+    private var permissionWaiters: [(Bool) -> Void] = []
     private var startID = 0
     private var connectRetryCount = 0
     private var connectRetryTask: DispatchWorkItem?
@@ -56,6 +60,10 @@ final class AppModel: ObservableObject {
     private let waveformLock = NSLock()
     private var waveformRing = Array(repeating: Float(0), count: AppModel.waveformPointCount)
     private var started = false
+
+    var isRequestingLocalNetwork: Bool {
+        browserAwaitingLocalNetwork || engineAwaitingLocalNetwork
+    }
 
     var isLifting: Bool {
         switch state {
@@ -108,6 +116,9 @@ final class AppModel: ObservableObject {
         }
         browser.onNetworkBlocked = { [weak self] blocked in
             self?.localNetworkBlocked = blocked
+        }
+        browser.onPermissionPrompt = { [weak self] active in
+            self?.browserAwaitingLocalNetwork = active
         }
         streamer.onEvent = { [weak self] event in
             self?.handleStreamerEvent(event)
@@ -294,6 +305,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func requestMicrophoneAccess(_ completion: @escaping (Bool) -> Void) {
+        permissionWaiters.append(completion)
+        guard !isRequestingPermission else { return }
+        isRequestingPermission = true
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isRequestingPermission = false
+                let waiters = self.permissionWaiters
+                self.permissionWaiters = []
+                for waiter in waiters {
+                    waiter(granted)
+                }
+            }
+        }
+    }
+
     func refreshPermissionState() {
         startAtLogin = loginItem.isEnabled
         if !isLifting,
@@ -307,11 +335,9 @@ final class AppModel: ObservableObject {
                 state = .idle
             }
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
-                    guard let self, !self.isLifting else { return }
-                    self.state = granted ? .idle : .permissionDenied
-                }
+            requestMicrophoneAccess { [weak self] granted in
+                guard let self, !self.isLifting else { return }
+                self.state = granted ? .idle : .permissionDenied
             }
         case .denied, .restricted:
             if !isLifting {
@@ -363,14 +389,12 @@ final class AppModel: ObservableObject {
         case .authorized:
             beginStreaming(source: source, speaker: speaker)
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if granted {
-                        self.beginStreaming(source: source, speaker: speaker)
-                    } else {
-                        self.handle(.permissionDenied)
-                    }
+            requestMicrophoneAccess { [weak self] granted in
+                guard let self else { return }
+                if granted {
+                    self.beginStreaming(source: source, speaker: speaker)
+                } else {
+                    self.handle(.permissionDenied)
                 }
             }
         default:
@@ -381,6 +405,7 @@ final class AppModel: ObservableObject {
     private func beginStreaming(source: SourceItem, speaker: SpeakerDevice) {
         connectRetryTask?.cancel()
         connectRetryTask = nil
+        engineAwaitingLocalNetwork = true
         let currentID = beginLiftSession(source: source, speaker: speaker)
         let resolver = SpeakerResolver()
         activeResolver = resolver
@@ -441,6 +466,7 @@ final class AppModel: ObservableObject {
     private func handleStreamerEvent(_ event: StreamerEvent) {
         switch event {
         case .connected:
+            engineAwaitingLocalNetwork = false
             if isLifting, state == .connecting, let source = pendingSource {
                 pendingSource = nil
                 do {
@@ -450,14 +476,17 @@ final class AppModel: ObservableObject {
                 }
             }
         case .playing:
+            engineAwaitingLocalNetwork = false
             if isLifting {
                 state = .lifting
             }
         case .receiverClosed:
+            engineAwaitingLocalNetwork = false
             if isLifting {
                 finishActive(.connectionLost)
             }
         case .failed(let message):
+            engineAwaitingLocalNetwork = false
             if isLifting {
                 if state == .connecting,
                    Streamer.isNetworkGuidance(message),
@@ -488,6 +517,7 @@ final class AppModel: ObservableObject {
 
     private func finishActive(_ newState: LiftingState, stopEngine: Bool = false) {
         startID += 1
+        engineAwaitingLocalNetwork = false
         connectRetryTask?.cancel()
         connectRetryTask = nil
         connectRetryCount = 0
@@ -537,6 +567,7 @@ final class AppModel: ObservableObject {
         if isLifting {
             finishActive(newState, stopEngine: true)
         } else {
+            engineAwaitingLocalNetwork = false
             state = newState
         }
     }
