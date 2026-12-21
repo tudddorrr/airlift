@@ -177,6 +177,7 @@ final class StatusBarController: NSObject {
     }
 
     private func hidePopover() {
+        model.setPopoverVisible(false)
         NotificationCenter.default.post(name: .airliftPopoverDidHide, object: nil)
         stopPanelHeightTimer()
         panel.orderOut(nil)
@@ -202,6 +203,7 @@ final class StatusBarController: NSObject {
         positionPanel()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        model.setPopoverVisible(true)
         clearFocus(panel)
         model.refreshPermissionState()
     }

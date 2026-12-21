@@ -22,6 +22,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var hiddenSourceIDs: Set<String>
     @Published private(set) var hiddenSpeakerIDs: Set<String>
     @Published private(set) var showHiddenDevices = false
+    @Published private(set) var popoverVisible = false
     @Published private(set) var speakersSettled = false
     @Published private(set) var localNetworkBlocked = false
     @Published private(set) var muteSource = true
@@ -238,6 +239,11 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(on, forKey: "showHiddenDevices")
         sources = visibleSources(allSources)
         refreshSpeakers()
+    }
+
+    func setPopoverVisible(_ visible: Bool) {
+        guard popoverVisible != visible else { return }
+        popoverVisible = visible
     }
 
     func setMute(_ on: Bool) {
