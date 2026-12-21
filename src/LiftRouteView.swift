@@ -37,6 +37,36 @@ struct LiftRouteView: NSViewRepresentable {
     }
 }
 
+private final class PlaneLayer: CALayer {
+    var fillColor: CGColor?
+    var strokeColor: CGColor?
+    var lineWidth: CGFloat = 2.4
+
+    override func draw(in cg: CGContext) {
+        cg.clear(bounds)
+        guard fillColor != nil || strokeColor != nil else { return }
+        cg.saveGState()
+        // Plane outline comes from src/AppIcon.svg and points 45 degrees up-right.
+        let transform = CGAffineTransform(translationX: bounds.midX, y: bounds.midY)
+            .scaledBy(x: 0.42, y: 0.42)
+            .translatedBy(x: -28, y: -28)
+        let path = PlaneShape.path.applying(transform).cgPath
+        if let fillColor {
+            cg.setFillColor(fillColor)
+            cg.addPath(path)
+            cg.fillPath()
+        }
+        if let strokeColor {
+            cg.setStrokeColor(strokeColor)
+            cg.setLineWidth(lineWidth)
+            cg.setLineJoin(.round)
+            cg.addPath(path)
+            cg.strokePath()
+        }
+        cg.restoreGState()
+    }
+}
+
 final class LiftRouteNSView: NSView {
     private var waveform: () -> [CGFloat] = { [] }
     private var mode: LiftRouteMode = .idle
@@ -59,7 +89,18 @@ final class LiftRouteNSView: NSView {
     private var settleWorkItem: DispatchWorkItem?
     private var timer: Timer?
 
+    private let contentLayer = CALayer()
+    private var barLayers: [(ink: CALayer, accent: CALayer)] = []
+    private let planeStrokeLayer = PlaneLayer()
+    private let planeAccentLayer = PlaneLayer()
+    private let planeInkLayer = PlaneLayer()
+    private var barCenters: [CGFloat] = []
+    private var inkColor = CGColor(gray: 0.5, alpha: 1)
+    private var accentColor = CGColor(gray: 0.7, alpha: 1)
+    private var groundColor = CGColor(gray: 1, alpha: 1)
+
     private static let barCount = 32
+    private static let barWidth: CGFloat = 3
     private static let tileSize: CGFloat = 24
     private static let barGap: CGFloat = 4
     private static let cycle = 3.8
@@ -73,6 +114,21 @@ final class LiftRouteNSView: NSView {
     private static let stopFallDuration = 0.75
     // Covers the stop transition plus a frame of margin before the timeline pauses.
     private static let stopAnimationDuration = stopFallDelay + stopFallDuration + 0.05
+    private static let planeSide: CGFloat = 28
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        setupLayersIfNeeded()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        CALayer()
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
@@ -80,7 +136,16 @@ final class LiftRouteNSView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        refreshColors()
+        updateLayers()
+    }
+
+    override func layout() {
+        super.layout()
+        setupLayersIfNeeded()
+        contentLayer.frame = bounds
+        updateGeometry()
+        updateLayers()
     }
 
     deinit {
@@ -89,6 +154,7 @@ final class LiftRouteNSView: NSView {
     }
 
     func configure(waveform: @escaping () -> [CGFloat], mode: LiftRouteMode, isVisible: Bool, reduceMotion: Bool) {
+        setupLayersIfNeeded()
         self.waveform = waveform
         self.isVisible = isVisible
         self.reduceMotion = reduceMotion
@@ -101,8 +167,10 @@ final class LiftRouteNSView: NSView {
         liftFromConnecting = false
         self.mode = mode
         configured = true
+        refreshColors()
+        updateGeometry()
         updateAnimationTimer()
-        needsDisplay = true
+        updateLayers()
     }
 
     func update(waveform: @escaping () -> [CGFloat], mode: LiftRouteMode, isVisible: Bool, reduceMotion: Bool) {
@@ -118,7 +186,7 @@ final class LiftRouteNSView: NSView {
             setMode(mode)
         } else if visibilityChanged {
             updateAnimationTimer()
-            needsDisplay = true
+            updateLayers()
         }
     }
 
@@ -128,6 +196,88 @@ final class LiftRouteNSView: NSView {
         settleWorkItem?.cancel()
         settleWorkItem = nil
         settling = false
+    }
+
+    private func setupLayersIfNeeded() {
+        guard contentLayer.superlayer == nil, let host = layer else { return }
+        host.masksToBounds = true
+        contentLayer.masksToBounds = true
+        contentLayer.isGeometryFlipped = true
+        Self.disableImplicitActions(contentLayer)
+        host.addSublayer(contentLayer)
+
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        for _ in 0..<Self.barCount {
+            let ink = CALayer()
+            ink.cornerRadius = Self.barWidth / 2
+            ink.contentsScale = scale
+            Self.disableImplicitActions(ink)
+            let accent = CALayer()
+            accent.cornerRadius = Self.barWidth / 2
+            accent.contentsScale = scale
+            Self.disableImplicitActions(accent)
+            contentLayer.addSublayer(ink)
+            contentLayer.addSublayer(accent)
+            barLayers.append((ink: ink, accent: accent))
+        }
+
+        for layer in [planeStrokeLayer, planeAccentLayer, planeInkLayer] {
+            layer.bounds = CGRect(x: 0, y: 0, width: Self.planeSide, height: Self.planeSide)
+            layer.contentsScale = scale
+            layer.opacity = 0
+            Self.disableImplicitActions(layer)
+            contentLayer.addSublayer(layer)
+        }
+        planeStrokeLayer.strokeColor = groundColor
+        planeAccentLayer.fillColor = accentColor
+        planeInkLayer.fillColor = inkColor
+    }
+
+    private static func disableImplicitActions(_ layer: CALayer) {
+        layer.actions = [
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "opacity": NSNull(),
+            "transform": NSNull(),
+            "backgroundColor": NSNull(),
+            "contents": NSNull(),
+            "cornerRadius": NSNull()
+        ]
+    }
+
+    private func refreshColors() {
+        var ink = CGColor(gray: 0.5, alpha: 1)
+        var ground = CGColor(gray: 1, alpha: 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            ink = NSColor(Palette.inkMuted).cgColor
+            ground = NSColor(Palette.ground).cgColor
+        }
+        let accent = NSColor(Palette.accent).cgColor
+        inkColor = ink
+        accentColor = accent
+        groundColor = ground
+
+        for bar in barLayers {
+            bar.ink.backgroundColor = ink
+            bar.accent.backgroundColor = accent
+        }
+        planeStrokeLayer.strokeColor = ground
+        planeAccentLayer.fillColor = accent
+        planeInkLayer.fillColor = ink
+        planeStrokeLayer.setNeedsDisplay()
+        planeAccentLayer.setNeedsDisplay()
+        planeInkLayer.setNeedsDisplay()
+    }
+
+    private func updateGeometry() {
+        let width = Double(bounds.width)
+        let sideInset = Double(Self.tileSize + Self.barGap)
+        let usable = max(1, width - sideInset * 2)
+        let gap = (usable - Double(Self.barWidth) * Double(Self.barCount)) / Double(Self.barCount - 1)
+        barCenters = (0..<Self.barCount).map { index in
+            let x = sideInset + Double(index) * (Double(Self.barWidth) + gap)
+            return CGFloat(x + Double(Self.barWidth) / 2)
+        }
     }
 
     private func setMode(_ newMode: LiftRouteMode) {
@@ -166,7 +316,7 @@ final class LiftRouteNSView: NSView {
         }
         mode = newMode
         updateAnimationTimer()
-        needsDisplay = true
+        updateLayers()
     }
 
     private func beginSettle() {
@@ -176,7 +326,7 @@ final class LiftRouteNSView: NSView {
             guard let self else { return }
             self.settling = false
             self.updateAnimationTimer()
-            self.needsDisplay = true
+            self.updateLayers()
         }
         settleWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stopAnimationDuration, execute: work)
@@ -195,32 +345,22 @@ final class LiftRouteNSView: NSView {
             return
         }
         guard timer == nil else { return }
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            self?.needsDisplay = true
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.updateLayers()
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let cg = NSGraphicsContext.current?.cgContext else { return }
-        cg.saveGState()
-        cg.translateBy(x: 0, y: bounds.height)
-        cg.scaleBy(x: 1, y: -1)
-        drawRoute(in: cg, size: bounds.size)
-        cg.restoreGState()
-    }
+    private func updateLayers() {
+        guard configured, barLayers.count == Self.barCount, barCenters.count == Self.barCount else { return }
 
-    private func drawRoute(in cg: CGContext, size: CGSize) {
+        let width = Double(bounds.width)
         let logicalHeight = 32.0
-        let sideInset = Double(Self.tileSize + Self.barGap)
-        let usable = max(1, Double(size.width) - sideInset * 2)
-        let barWidth = 3.0
-        let count = Self.barCount
-        let gap = (usable - barWidth * Double(count)) / Double(count - 1)
         let centerY = logicalHeight / 2
         let planeStart = Double(Self.tileSize / 2)
-        let planeEnd = max(planeStart + 1, Double(size.width) - Double(Self.tileSize / 2))
+        let planeEnd = max(planeStart + 1, width - Double(Self.tileSize / 2))
+        let count = Self.barCount
 
         let raw = waveform().map(Double.init)
         let weights = [1.0, 8.0, 28.0, 56.0, 70.0, 56.0, 28.0, 8.0, 1.0]
@@ -249,31 +389,6 @@ final class LiftRouteNSView: NSView {
                 + (2 * p0 - 5 * p1 + 4 * p2 - p3) * fraction * fraction
                 + (-p0 + 3 * p1 - 3 * p2 + p3) * fraction * fraction * fraction
             )
-        }
-
-        cg.clip(to: CGRect(origin: .zero, size: size))
-        var inkColor = CGColor(gray: 0.5, alpha: 1)
-        var groundColor = CGColor(gray: 1, alpha: 1)
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            inkColor = NSColor(Palette.inkMuted).cgColor
-            groundColor = NSColor(Palette.ground).cgColor
-        }
-        let accentColor = NSColor(Palette.accent).cgColor
-
-        func fill(_ path: CGPath, color: CGColor, alpha: Double) {
-            cg.setFillColor(color)
-            cg.setAlpha(CGFloat(alpha))
-            cg.addPath(path)
-            cg.fillPath()
-        }
-
-        func stroke(_ path: CGPath, color: CGColor) {
-            cg.setStrokeColor(color)
-            cg.setLineWidth(2.4)
-            cg.setLineJoin(.round)
-            cg.setAlpha(1)
-            cg.addPath(path)
-            cg.strokePath()
         }
 
         func planeGlide(_ t: Double, seed: Double) -> Double {
@@ -320,85 +435,91 @@ final class LiftRouteNSView: NSView {
         let planeX = planeStart + (planeEnd - planeStart) * progress
         let fadeWidth = 12.0
         let centerIndex = Double(count - 1) / 2
+        let inkTop = mode == .idle && previousMode == .lifting && !reduceMotion
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
 
         for index in 0..<count {
             let t = Double(index) / Double(count - 1)
-            let x = sideInset + Double(index) * (barWidth + gap)
-            let barCenter = x + barWidth / 2
+            var inkHeight = 0.0
+            var inkAlpha = 0.0
+            var accentHeight = 0.0
+            var accentAlpha = 0.0
 
             if mode == .connecting {
                 let pulse = Self.connectPulse(elapsed: connectElapsed, index: Double(index), centerIndex: centerIndex)
-                let rect = CGRect(x: x, y: centerY - pulse.height / 2, width: barWidth, height: pulse.height)
-                let bar = CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil)
-                fill(bar, color: inkColor, alpha: pulse.alpha)
+                inkHeight = pulse.height
+                inkAlpha = pulse.alpha
             } else if mode == .lifting {
                 let barHeight = Self.liveHeight(level: max(0, waveSample(t)), logicalHeight: logicalHeight)
                 let opacity: Double
                 if animated {
-                    opacity = Self.trailFill(barCenter: barCenter, planeStart: planeStart, planeEnd: planeEnd, time: time)
+                    opacity = Self.trailFill(barCenter: Double(barCenters[index]), planeStart: planeStart, planeEnd: planeEnd, time: time)
                 } else {
-                    opacity = max(0, min(1, (planeX - barCenter + fadeWidth / 2) / fadeWidth))
+                    opacity = max(0, min(1, (planeX - Double(barCenters[index]) + fadeWidth / 2) / fadeWidth))
                 }
 
                 if liftFromConnecting && transition < 1 {
                     let pulse = Self.connectPulse(elapsed: frozenConnectElapsed, index: Double(index), centerIndex: centerIndex)
                     let mixedHeight = pulse.height * (1 - transition) + barHeight * transition
-                    let rect = CGRect(x: x, y: centerY - mixedHeight / 2, width: barWidth, height: mixedHeight)
-                    let bar = CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil)
-                    let greyAlpha = pulse.alpha * (1 - transition)
-                    if greyAlpha > 0 {
-                        fill(bar, color: inkColor, alpha: greyAlpha)
-                    }
-                    let accentAlpha = (0.40 + 0.60 * opacity) * transition
-                    if accentAlpha > 0 {
-                        fill(bar, color: accentColor, alpha: accentAlpha)
-                    }
+                    accentHeight = mixedHeight
+                    inkHeight = mixedHeight
+                    inkAlpha = pulse.alpha * (1 - transition)
+                    accentAlpha = (0.40 + 0.60 * opacity) * transition
                 } else {
-                    let rect = CGRect(x: x, y: centerY - barHeight / 2, width: barWidth, height: barHeight)
-                    let bar = CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil)
-                    fill(bar, color: accentColor, alpha: 0.40 + 0.60 * opacity)
+                    accentHeight = barHeight
+                    accentAlpha = 0.40 + 0.60 * opacity
                 }
             } else if mode == .idle {
                 if previousMode == .idle || reduceMotion {
-                    let rect = CGRect(x: x, y: centerY - Self.idleHeight / 2, width: barWidth, height: Self.idleHeight)
-                    let bar = CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil)
-                    fill(bar, color: inkColor, alpha: 0.35)
+                    inkHeight = Self.idleHeight
+                    inkAlpha = 0.35
                 } else {
                     let fade = modeTransition
-                    let oldHeight: Double
-                    let oldAlpha: Double
                     if previousMode == .connecting {
                         let pulse = Self.connectPulse(elapsed: frozenConnectElapsed, index: Double(index), centerIndex: centerIndex)
-                        oldHeight = pulse.height
-                        oldAlpha = pulse.alpha
-                        let height = oldHeight * (1 - fade) + Self.idleHeight * fade
-                        let rect = CGRect(x: x, y: centerY - height / 2, width: barWidth, height: height)
-                        let bar = CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil)
-                        let alpha = oldAlpha * (1 - fade) + 0.35 * fade
-                        fill(bar, color: inkColor, alpha: alpha)
+                        let height = pulse.height * (1 - fade) + Self.idleHeight * fade
+                        inkHeight = height
+                        inkAlpha = pulse.alpha * (1 - fade) + 0.35 * fade
                     } else {
-                        oldHeight = Self.liveHeight(level: max(0, waveSample(t)), logicalHeight: logicalHeight)
-                        let fillAmount = Self.trailFill(barCenter: barCenter, planeStart: planeStart, planeEnd: planeEnd, time: frozenLiveTime)
-                        oldAlpha = 0.40 + 0.60 * fillAmount
-                        let height = oldHeight * (1 - fade) + Self.idleHeight * fade
-                        let rect = CGRect(x: x, y: centerY - height / 2, width: barWidth, height: height)
-                        let bar = CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil)
-                        if oldAlpha * (1 - fade) > 0 {
-                            fill(bar, color: accentColor, alpha: oldAlpha * (1 - fade))
-                        }
-                        if 0.35 * fade > 0 {
-                            fill(bar, color: inkColor, alpha: 0.35 * fade)
-                        }
+                        let baseHeight = Self.liveHeight(level: max(0, waveSample(t)), logicalHeight: logicalHeight)
+                        let fillAmount = Self.trailFill(barCenter: Double(barCenters[index]), planeStart: planeStart, planeEnd: planeEnd, time: frozenLiveTime)
+                        let oldAlpha = 0.40 + 0.60 * fillAmount
+                        let height = baseHeight * (1 - fade) + Self.idleHeight * fade
+                        accentHeight = height
+                        inkHeight = height
+                        accentAlpha = oldAlpha * (1 - fade)
+                        inkAlpha = 0.35 * fade
                     }
                 }
             }
+
+            let bar = barLayers[index]
+            let centerX = barCenters[index]
+            bar.ink.bounds = CGRect(x: 0, y: 0, width: Self.barWidth, height: CGFloat(max(0, inkHeight)))
+            bar.ink.position = CGPoint(x: centerX, y: centerY)
+            bar.ink.opacity = Float(inkAlpha)
+            bar.ink.zPosition = inkTop ? 2 : 0
+            bar.accent.bounds = CGRect(x: 0, y: 0, width: Self.barWidth, height: CGFloat(max(0, accentHeight)))
+            bar.accent.position = CGPoint(x: centerX, y: centerY)
+            bar.accent.opacity = Float(accentAlpha)
+            bar.accent.zPosition = 1
         }
 
+        var planeVisible = false
+        var planePosition = CGPoint(x: planeX, y: centerY)
+        var planeRotation = 0.0
+        var strokeOpacity = 0.0
+        var accentOpacity = 0.0
+        var inkOpacity = 0.0
+
         if mode == .lifting {
-            // Plane outline comes from src/AppIcon.svg and points 45 degrees up-right.
-            let plane = Self.planePath(centerX: planeX, centerY: centerY + planeOffset, rotation: .pi / 4 + planeAngle)
-            stroke(plane, color: groundColor)
-            fill(plane, color: accentColor, alpha: 1)
+            planeVisible = true
+            planePosition = CGPoint(x: planeX, y: centerY + planeOffset)
+            planeRotation = .pi / 4 + planeAngle
+            strokeOpacity = 1
+            accentOpacity = 1
         } else if mode == .idle, previousMode == .lifting, let finishStartDate {
             let stopElapsed = reduceMotion ? 10.0 : max(0, now.timeIntervalSince(finishStartDate))
             let glideDuration = 0.75
@@ -418,18 +539,27 @@ final class LiftRouteNSView: NSView {
                 let fallEase = fallRaw * fallRaw
                 let x = planeStart + (planeEnd - planeStart) * phase
                 let y = pathY + (62.0 - pathY) * fallEase
-                let rotation = .pi / 4 + pathAngle + (.pi / 2) * fallEase
-                let plane = Self.planePath(centerX: x, centerY: y, rotation: rotation)
-                let fade = modeTransition
-                stroke(plane, color: groundColor)
-                if 1 - fade > 0 {
-                    fill(plane, color: accentColor, alpha: 1 - fade)
-                }
-                if fade > 0 {
-                    fill(plane, color: inkColor, alpha: fade)
-                }
+                planeVisible = true
+                planePosition = CGPoint(x: x, y: y)
+                planeRotation = .pi / 4 + pathAngle + (.pi / 2) * fallEase
+                strokeOpacity = 1
+                accentOpacity = 1 - modeTransition
+                inkOpacity = modeTransition
             }
         }
+
+        if planeVisible {
+            let transform = CATransform3DMakeRotation(CGFloat(planeRotation), 0, 0, 1)
+            for layer in [planeStrokeLayer, planeAccentLayer, planeInkLayer] {
+                layer.position = planePosition
+                layer.transform = transform
+            }
+        }
+        planeStrokeLayer.opacity = Float(strokeOpacity)
+        planeAccentLayer.opacity = Float(accentOpacity)
+        planeInkLayer.opacity = Float(inkOpacity)
+
+        CATransaction.commit()
     }
 
     private static func connectPulse(elapsed: Double, index: Double, centerIndex: Double) -> (height: Double, alpha: Double) {
@@ -460,13 +590,5 @@ final class LiftRouteNSView: NSView {
             return 1 - fraction * fraction * (3 - 2 * fraction)
         }
         return 0
-    }
-
-    private static func planePath(centerX: Double, centerY: Double, rotation: Double) -> CGPath {
-        let transform = CGAffineTransform(translationX: centerX, y: centerY)
-            .rotated(by: rotation)
-            .scaledBy(x: 0.42, y: 0.42)
-            .translatedBy(x: -28, y: -28)
-        return PlaneShape.path.applying(transform).cgPath
     }
 }
