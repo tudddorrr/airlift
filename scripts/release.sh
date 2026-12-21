@@ -26,8 +26,7 @@ fi
 DIST="$ROOT/dist"
 mkdir -p "$DIST"
 
-DMG="$DIST/Airlift-$VERSION.dmg"
-STABLE_DMG="$DIST/Airlift.dmg"
+DMG="$DIST/Airlift.dmg"
 
 SIGN_ID="$SIGN_ID" ./scripts/build.sh
 
@@ -40,13 +39,16 @@ APP_ZIP="$DIST/Airlift-$VERSION-app.zip"
 ditto -c -k --keepParent Airlift.app "$APP_ZIP"
 
 xcrun notarytool submit "$APP_ZIP" "${AUTH[@]}" --wait
-xcrun stapler staple Airlift.app
-spctl -a -vv Airlift.app
-codesign --verify --deep --strict --verbose=2 Airlift.app
-rm -f "$APP_ZIP"
 
 STAGE="$(mktemp -d)"
-cp -R Airlift.app "$STAGE/"
+trap 'rm -rf "$STAGE"' EXIT
+
+ditto -x -k "$APP_ZIP" "$STAGE"
+xcrun stapler staple "$STAGE/Airlift.app"
+spctl -a -vv "$STAGE/Airlift.app"
+codesign --verify --deep --strict --verbose=2 "$STAGE/Airlift.app"
+rm -f "$APP_ZIP"
+
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "Airlift $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"
@@ -57,10 +59,8 @@ xcrun notarytool submit "$DMG" "${AUTH[@]}" --wait
 xcrun stapler staple "$DMG"
 spctl -a -vv -t open --context context:primary-signature "$DMG"
 
-cp "$DMG" "$STABLE_DMG"
-
 git tag "$TAG"
 git push origin "$TAG"
-gh release create "$TAG" "$DMG" "$STABLE_DMG" \
+gh release create "$TAG" "$DMG" \
   --title "Airlift $VERSION" \
-  --notes "Airlift $VERSION for Apple Silicon and Intel Macs. Download the DMG, open it, and drag Airlift.app to Applications. Airlift is licensed under GPL-3.0; see LICENSE and THIRD_PARTY_NOTICES.md in the repository."
+  --generate-notes
