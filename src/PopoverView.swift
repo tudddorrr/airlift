@@ -480,7 +480,8 @@ struct PopoverView: View {
         ZStack {
             LiftRouteView(waveform: { model.waveform }, mode: mode, isVisible: model.popoverVisible)
                 .frame(maxWidth: .infinity)
-                .frame(height: 32)
+                .frame(height: 44, alignment: .top)
+                .frame(height: 32, alignment: .top)
             HStack(spacing: 12) {
                 nodeTile(sourceNodeSymbol)
                 Spacer(minLength: 0)
