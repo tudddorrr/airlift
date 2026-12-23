@@ -30,7 +30,7 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 ## Permissions
 
 - Airlift uses Microphone and Local Network permissions. The app owns the Local Network grant for its `cliairplay` child, which cannot get its own prompt.
-- Opening the popover asks for Microphone access when undecided. A denial, or a blocked Local Network browse, adds rows to the Missing permissions card. Each row's button opens the matching System Settings pane. Returning to the app retries discovery when the Local Network browser was blocked.
+- Opening the popover asks for Microphone access when undecided. A denial, or a blocked Local Network browse, adds rows to the Missing permissions card. Each row's button opens the matching System Settings pane and keeps the popover open. Returning to the app retries discovery when the Local Network browser was blocked. While blocked, the empty speaker list waits for Local Network permission.
 - Missing permissions replace the status section instead of showing a capture or stream error. Granted permissions do not appear.
 
 ## About

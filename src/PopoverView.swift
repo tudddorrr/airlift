@@ -324,6 +324,13 @@ struct PopoverView: View {
         deviceSymbol(name: source.name, transportType: source.transportType, fallback: "waveform")
     }
 
+    private var speakerEmptyMessage: String {
+        if model.localNetworkBlocked {
+            return "Waiting for Local Network permission"
+        }
+        return model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network" : "Looking for speakers…"
+    }
+
     private func speakerSymbol(name: String, model: String) -> String {
         deviceSymbol(name: "\(name) \(model)", fallback: "hifispeaker")
     }
@@ -340,7 +347,7 @@ struct PopoverView: View {
     private var speakerSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.speakers.isEmpty {
-                Text(model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network" : "Looking for speakers…")
+                Text(speakerEmptyMessage)
                     .font(FontRamp.body())
                     .foregroundColor(Palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

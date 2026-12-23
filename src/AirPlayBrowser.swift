@@ -1,5 +1,13 @@
 import Foundation
 import Network
+import dnssd
+
+func isLocalNetworkDenied(_ error: NWError) -> Bool {
+    if case .dns(let code) = error {
+        return code == kDNSServiceErr_PolicyDenied
+    }
+    return false
+}
 
 struct SpeakerDevice: Identifiable, Equatable {
     let id: String
@@ -73,7 +81,6 @@ final class AirPlayBrowser {
         stop()
         settled = false
         latest = []
-        onNetworkBlocked?(false)
         onPermissionPrompt?(true)
 
         let parameters = NWParameters()
@@ -88,8 +95,10 @@ final class AirPlayBrowser {
             case .ready:
                 self?.onNetworkBlocked?(false)
                 self?.onPermissionPrompt?(false)
-            case .waiting(_), .failed(_):
-                self?.onNetworkBlocked?(true)
+            case .waiting(let error), .failed(let error):
+                if isLocalNetworkDenied(error) {
+                    self?.onNetworkBlocked?(true)
+                }
                 self?.onPermissionPrompt?(false)
             case .cancelled:
                 self?.onPermissionPrompt?(false)
