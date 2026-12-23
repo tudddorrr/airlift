@@ -12,8 +12,6 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 
 ## Rules for changes
 
-- Design first: if you have access to the Doop design, make the change there and wait for sign-off before changing Swift views. Keep the design and the Swift views matching on copy, colour, spacing and state.
-- When you edit Doop, reuse a component when a piece repeats, and edit the component instead of each frame that uses it. Keep one frame per state, not per copy variation.
 - Keep sources as Audio MIDI Setup devices only. Do not add app or System Audio capture through Core Audio process taps.
 - Keep streaming behavior aligned with `docs/streaming.md`, because that file holds the engine contract the code matches. Keep capture and permission behavior aligned with `docs/capture-and-discovery.md`.
 - Keep colors and type on `Palette` and `FontRamp` in `src/Theme.swift`. Follow system light and dark mode.
