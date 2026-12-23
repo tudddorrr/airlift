@@ -77,6 +77,7 @@ final class StatusBarController: NSObject {
     private var panelHeightTo: CGFloat = 400
     private var panelHeightStart: CFTimeInterval = 0
     private var resignObserver: NSObjectProtocol?
+    private var appActivationObserver: NSObjectProtocol?
     private var aboutObserver: NSObjectProtocol?
     private var reduceMotionObserver: NSObjectProtocol?
     private var stateObserver: AnyCancellable?
@@ -112,12 +113,33 @@ final class StatusBarController: NSObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, !self.model.isRequestingPermission, !self.model.isRequestingLocalNetwork else { return }
+            guard let self,
+                  !self.model.isRequestingPermission,
+                  !self.model.isRequestingLocalNetwork,
+                  !self.model.isOpeningSystemSettings else { return }
             if let button = self.statusItem.button, let window = button.window {
                 let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
                 if rect.contains(NSEvent.mouseLocation) {
                     return
                 }
+            }
+            self.hidePopover()
+        }
+
+        appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  self.model.isOpeningSystemSettings,
+                  self.panel.isVisible,
+                  let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            if app.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+                return
+            }
+            if app.bundleIdentifier == "com.apple.systempreferences" {
+                return
             }
             self.hidePopover()
         }
@@ -161,6 +183,9 @@ final class StatusBarController: NSObject {
     deinit {
         if let resignObserver {
             NotificationCenter.default.removeObserver(resignObserver)
+        }
+        if let appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
         }
         if let aboutObserver {
             NotificationCenter.default.removeObserver(aboutObserver)
