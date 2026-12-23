@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
     private(set) var isRequestingPermission = false
+    private(set) var isOpeningSystemSettings = false
     private var browserAwaitingLocalNetwork = false
     private var engineAwaitingLocalNetwork = false
     private(set) var waveform: [CGFloat] = Array(repeating: 0, count: AppModel.waveformPointCount)
@@ -170,6 +171,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handleActivation() {
+        isOpeningSystemSettings = false
         if localNetworkBlocked {
             browser.start()
         }
@@ -307,6 +309,7 @@ final class AppModel: ObservableObject {
 
     private func openPrivacySettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)") {
+            isOpeningSystemSettings = true
             NSWorkspace.shared.open(url)
         }
     }
@@ -355,7 +358,7 @@ final class AppModel: ObservableObject {
     }
 
     func openLocalNetworkSettings() {
-        openPrivacySettings("Privacy_LocalNetwork")
+        openPrivacySettings("privacy-localnetwork")
     }
 
     private func beginLiftSession(source: SourceItem, speaker: SpeakerDevice) -> Int {

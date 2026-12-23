@@ -1,4 +1,6 @@
 import Foundation
+import Network
+import dnssd
 
 @main
 struct SpeakerCheck {
@@ -37,6 +39,10 @@ struct SpeakerCheck {
             discovered: [study, mac]
         )
         expect(clearedAfterReturn == nil, "retained speaker clears when discovery returns")
+
+        expect(isLocalNetworkDenied(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))), "policy denied maps to local network denial")
+        expect(!isLocalNetworkDenied(.dns(DNSServiceErrorType(kDNSServiceErr_DefunctConnection))), "other DNS errors do not map to local network denial")
+        expect(!isLocalNetworkDenied(.posix(.EPERM)), "posix errors do not map to local network denial")
 
         print("speaker checks passed")
     }
