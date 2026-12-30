@@ -28,6 +28,12 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 and Cast 
 - Hiding, unhiding or toggling Show hidden devices fades and collapses or expands rows. The popover height eases with them. Lists clamp at 5 rows and scroll beyond that. With Reduce Motion on, rows and popover height change without animation.
 - The `--record` CLI ignores hidden ids.
 
+## Saved selection
+
+- Airlift saves the selected source id and the selected speaker id and AirPlay or Cast kind on every selection change, including while lifting.
+- A saved source is selected again on the next launch. When it is missing or hidden, Airlift selects the first available source, when one exists, and saves that pick instead.
+- A saved speaker is not listed until discovery finds it. When discovery settles without it, or when it is hidden, Airlift selects the first available speaker, when one exists, and saves that pick instead.
+
 ## Permissions
 
 - Airlift uses Microphone and Local Network permissions. The app owns the Local Network grant for its `cliairplay` child, which cannot get its own prompt. `Info.plist` declares `_airplay._tcp` and `_googlecast._tcp` for Bonjour browsing and the Cast connection.

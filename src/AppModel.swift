@@ -16,9 +16,20 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     @Published private(set) var sources: [SourceItem] = []
-    @Published private(set) var selectedSourceID: String?
+    @Published private(set) var selectedSourceID: String? {
+        didSet {
+            guard let id = selectedSourceID, id != oldValue else { return }
+            SelectionStore.saveSource(id)
+        }
+    }
     @Published private(set) var speakers: [SpeakerDevice] = []
-    @Published private(set) var selectedSpeakerID: String?
+    @Published private(set) var selectedSpeakerID: String? {
+        didSet {
+            guard let id = selectedSpeakerID, id != oldValue,
+                  let speaker = speakers.first(where: { $0.id == id }) else { return }
+            SelectionStore.saveSpeaker(SavedSpeaker(id: id, kind: speaker.kind))
+        }
+    }
     @Published private(set) var hiddenSourceIDs: Set<String>
     @Published private(set) var hiddenSpeakerIDs: Set<String>
     @Published private(set) var showHiddenDevices = false
@@ -55,6 +66,7 @@ final class AppModel: ObservableObject {
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
     private var pendingSource: SourceItem?
+    private var pendingSavedSpeaker: SavedSpeaker?
     private var permissionWaiters: [(Bool) -> Void] = []
     private var startID = 0
     private var connectRetryCount = 0
@@ -132,6 +144,13 @@ final class AppModel: ObservableObject {
         startAtLogin = loginItem.isEnabled
         hiddenSourceIDs = HiddenDeviceStore.load(key: HiddenDeviceStore.sourceKey)
         hiddenSpeakerIDs = HiddenDeviceStore.load(key: HiddenDeviceStore.speakerKey)
+        if let saved = SelectionStore.loadSource(), !hiddenSourceIDs.contains(saved) {
+            selectedSourceID = saved
+        }
+        if let saved = SelectionStore.loadSpeaker(), !hiddenSpeakerIDs.contains(saved.id) {
+            selectedSpeakerID = saved.id
+            pendingSavedSpeaker = saved
+        }
         if let stored = UserDefaults.standard.object(forKey: "muteSource") as? Bool {
             muteSource = stored
         }
@@ -747,6 +766,21 @@ final class AppModel: ObservableObject {
         speakers = visibleSpeakers(all)
         speakersSettled = settled
         let selectable = selectableSpeakers(all)
+        if let pending = pendingSavedSpeaker {
+            switch pendingSpeakerOutcome(saved: pending, selectedID: selectedSpeakerID, selectable: selectable, settled: settled) {
+            case .inactive:
+                pendingSavedSpeaker = nil
+            case .wait:
+                return
+            case .restored:
+                pendingSavedSpeaker = nil
+                return
+            case .fallback(let id):
+                pendingSavedSpeaker = nil
+                selectedSpeakerID = id
+                return
+            }
+        }
         if let selected = selectedSpeakerID, selectable.contains(where: { $0.id == selected }) {
             return
         }

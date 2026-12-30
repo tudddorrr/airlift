@@ -369,11 +369,6 @@ final class SpeakerBrowser {
     private func finishUpdate() {
         let devices = (airPlayLatest + castLatest).sorted(by: speakerOrder)
         latest = devices
-        if !devices.isEmpty {
-            settled = true
-            settleWork?.cancel()
-            settleWork = nil
-        }
         emit()
     }
 
