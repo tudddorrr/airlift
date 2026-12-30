@@ -4,6 +4,39 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+ARCHS="${ARCHS:-arm64 x86_64}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --arch)
+      if [ "$#" -lt 2 ]; then
+        echo "--arch needs a value: arm64 or x86_64" >&2
+        exit 1
+      fi
+      ARCHS="$2"
+      shift 2
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+read -r -a ARCH_LIST <<< "$ARCHS"
+if [ "${#ARCH_LIST[@]}" -eq 0 ]; then
+  echo "no arch given (use arm64 or x86_64)" >&2
+  exit 1
+fi
+for arch in "${ARCH_LIST[@]}"; do
+  case "$arch" in
+    arm64|x86_64) ;;
+    *)
+      echo "unknown arch: $arch (use arm64 or x86_64)" >&2
+      exit 1
+      ;;
+  esac
+done
+
 APP="$ROOT/Airlift.app"
 RES="$APP/Contents/Resources"
 rm -rf "$APP"
@@ -17,7 +50,11 @@ if [ ! -x "$ROOT/vendor/cliairplay" ]; then
   echo "fetching cliairplay engine"
   "$ROOT/scripts/fetch-engine.sh"
 fi
-cp vendor/cliairplay "$RES/cliairplay"
+if [ "${#ARCH_LIST[@]}" -eq 1 ]; then
+  lipo -thin "${ARCH_LIST[0]}" vendor/cliairplay -output "$RES/cliairplay"
+else
+  cp vendor/cliairplay "$RES/cliairplay"
+fi
 chmod +x "$RES/cliairplay"
 
 echo "generating app icon and menu bar images"
@@ -42,9 +79,8 @@ for state in idle lost; do
 done
 
 SOURCES=(src/*.swift)
-ARCHS="${ARCHS:-arm64 x86_64}"
 BINARIES=()
-for arch in $ARCHS; do
+for arch in "${ARCH_LIST[@]}"; do
   echo "compiling Airlift for $arch"
   out="$TMP/Airlift-$arch"
   swiftc -O -swift-version 5 -target "${arch}-apple-macos14.4" \

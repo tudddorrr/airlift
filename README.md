@@ -19,6 +19,8 @@ You need macOS 14 or later with Xcode command line tools.
 open Airlift.app
 ```
 
+Pass `--arch arm64` or `--arch x86_64` to build for one architecture.
+
 Run the checks with:
 
 ```sh
