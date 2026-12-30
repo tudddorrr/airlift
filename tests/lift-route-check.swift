@@ -13,6 +13,12 @@ struct LiftRouteCheck {
         expect(LiftRouteTimeline.isPaused(mode: .lifting, isVisible: false, reduceMotion: false, settling: false), "hidden popover stops the route timeline")
         expect(LiftRouteTimeline.isPaused(mode: .connecting, isVisible: true, reduceMotion: true, settling: false), "Reduce Motion stops the route timeline")
 
+        let planeHeight = Double(LiftRouteNSView.planeSide)
+        let loud = LiftRouteNSView.liveHeight(level: 1.0)
+        expect(abs(loud - planeHeight * 0.95) < 0.001, "loud bars reach 95% of the plane height")
+        expect(LiftRouteNSView.liveHeight(level: 0) == 4, "quiet bars stay at the minimum")
+        expect(LiftRouteNSView.liveHeight(level: 0.1) > 4, "ordinary audio rises above the minimum")
+
         print("lift route checks passed")
     }
 }

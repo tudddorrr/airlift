@@ -48,8 +48,8 @@ private final class PlaneLayer: CALayer {
         cg.saveGState()
         // Plane outline comes from src/AppIcon.svg and points 45 degrees up-right.
         let transform = CGAffineTransform(translationX: bounds.midX, y: bounds.midY)
-            .scaledBy(x: 0.42, y: 0.42)
-            .translatedBy(x: -28, y: -28)
+            .scaledBy(x: LiftRouteNSView.planeScale, y: LiftRouteNSView.planeScale)
+            .translatedBy(x: -LiftRouteNSView.planeViewBox / 2, y: -LiftRouteNSView.planeViewBox / 2)
         let path = PlaneShape.path.applying(transform).cgPath
         if let fillColor {
             cg.setFillColor(fillColor)
@@ -114,7 +114,11 @@ final class LiftRouteNSView: NSView {
     private static let stopFallDuration = 0.75
     // Covers the stop transition plus a frame of margin before the timeline pauses.
     private static let stopAnimationDuration = stopFallDelay + stopFallDuration + 0.05
-    private static let planeSide: CGFloat = 28
+    static let planeViewBox: CGFloat = 56
+    static let planeScale: CGFloat = 0.42
+    static let planeSide: CGFloat = planeViewBox * planeScale
+    private static let minBarHeight: Double = 4
+    private static let maxBarHeight: Double = Double(planeSide) * 0.95
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -452,7 +456,7 @@ final class LiftRouteNSView: NSView {
                 inkHeight = pulse.height
                 inkAlpha = pulse.alpha
             } else if mode == .lifting {
-                let barHeight = Self.liveHeight(level: max(0, waveSample(t)), logicalHeight: logicalHeight)
+                let barHeight = Self.liveHeight(level: max(0, waveSample(t)))
                 let opacity: Double
                 if animated {
                     opacity = Self.trailFill(barCenter: Double(barCenters[index]), planeStart: planeStart, planeEnd: planeEnd, time: time)
@@ -483,7 +487,7 @@ final class LiftRouteNSView: NSView {
                         inkHeight = height
                         inkAlpha = pulse.alpha * (1 - fade) + 0.35 * fade
                     } else {
-                        let baseHeight = Self.liveHeight(level: max(0, waveSample(t)), logicalHeight: logicalHeight)
+                        let baseHeight = Self.liveHeight(level: max(0, waveSample(t)))
                         let fillAmount = Self.trailFill(barCenter: Double(barCenters[index]), planeStart: planeStart, planeEnd: planeEnd, time: frozenLiveTime)
                         let oldAlpha = 0.40 + 0.60 * fillAmount
                         let height = baseHeight * (1 - fade) + Self.idleHeight * fade
@@ -572,9 +576,9 @@ final class LiftRouteNSView: NSView {
         return (24.0 * (0.25 + 0.41 * wave), 0.35 + 0.37 * wave)
     }
 
-    private static func liveHeight(level: Double, logicalHeight: Double) -> Double {
-        let normalized = normalizedAudioLevel(level)
-        return max(4, min(logicalHeight - 4, 4 + (logicalHeight - 8) * normalized))
+    static func liveHeight(level: Double) -> Double {
+        let normalized = normalizedAudioLevel(level, floorDecibels: -42, rangeDecibels: 32)
+        return max(minBarHeight, min(maxBarHeight, minBarHeight + (maxBarHeight - minBarHeight) * normalized))
     }
 
     private static func trailFill(barCenter: Double, planeStart: Double, planeEnd: Double, time: Double) -> Double {
