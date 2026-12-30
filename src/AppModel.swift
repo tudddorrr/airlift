@@ -432,7 +432,13 @@ final class AppModel: ObservableObject {
     private func launchEngine(source: SourceItem, speaker: SpeakerDevice, ip: String, startID currentID: Int) {
         guard startID == currentID else { return }
         do {
-            try streamer.start(ip: ip, txt: speaker.txtArgument, speakerName: speaker.name, volume: speakerVolume)
+            try streamer.start(
+                ip: ip,
+                txt: speaker.txtArgument,
+                speakerName: speaker.name,
+                volume: speakerVolume,
+                native: speaker.needsNativeAirPlay2
+            )
             pendingSource = source
         } catch {
             failActive(error, stopEngine: true)
@@ -468,8 +474,15 @@ final class AppModel: ObservableObject {
             self.captureWaveform(data, channels: channels, sampleRate: sampleRate)
         }
         resetWaveform()
-        try capture.start()
-        startWaveformTimer()
+        let currentID = startID
+        capture.start { [weak self] error in
+            guard let self, self.startID == currentID, self.isLifting else { return }
+            if let error {
+                self.failActive(error, stopEngine: true)
+            } else {
+                self.startWaveformTimer()
+            }
+        }
     }
 
     private func handleStreamerEvent(_ event: StreamerEvent) {

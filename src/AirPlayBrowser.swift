@@ -17,6 +17,10 @@ struct SpeakerDevice: Identifiable, Equatable {
 }
 
 extension SpeakerDevice {
+    var needsNativeAirPlay2: Bool {
+        requiresNativeAirPlay2(features: txt["features"], flags: txt["flags"] ?? txt["sf"])
+    }
+
     var txtArgument: String {
         txt.filter { key, value in
             !key.isEmpty

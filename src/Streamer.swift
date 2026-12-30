@@ -30,7 +30,7 @@ final class Streamer {
     private var activeStdin: StdinWriter?
     private var currentRun: EngineRun?
 
-    func start(ip: String, txt: String, speakerName: String, volume: Int) throws {
+    func start(ip: String, txt: String, speakerName: String, volume: Int, native: Bool) throws {
         signal(SIGPIPE, SIG_IGN)
 
         if let existing = currentRun {
@@ -65,6 +65,9 @@ final class Streamer {
             "--bitdepth", "16",
             "--channels", "2",
         ]
+        if native {
+            arguments.append("--ap2-native")
+        }
         if !txt.isEmpty {
             arguments += ["--txt", txt]
         }

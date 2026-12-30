@@ -130,7 +130,18 @@ func runRecordCLI(_ args: [String]) -> Int32 {
         capture.onBuffer = { data in
             rec.append(data)
         }
-        try capture.start()
+        var startError: CaptureError?
+        var started = false
+        capture.start { error in
+            startError = error
+            started = true
+        }
+        while !started {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        if let startError {
+            throw startError
+        }
 
         let outputMute = OutputMute()
         if options.mute {

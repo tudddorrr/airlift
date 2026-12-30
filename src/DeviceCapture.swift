@@ -8,6 +8,9 @@ final class DeviceCapture {
     private var deviceID: AudioObjectID = 0
     private var ioProcID: AudioDeviceIOProcID?
     private let queue = DispatchQueue(label: "site.tscu.airlift.device")
+    private let controlQueue = DispatchQueue(label: "site.tscu.airlift.device-control")
+    private var startToken = 0
+    private var ioProcStartToken: Int?
 
     func prepare(source: SourceItem) throws -> AudioStreamBasicDescription {
         stop()
@@ -42,27 +45,69 @@ final class DeviceCapture {
         return streamFormat
     }
 
-    func start() throws {
+    func start(completion: @escaping (CaptureError?) -> Void) {
         guard let proc = ioProcID, deviceID != 0 else {
-            throw CaptureError.osStatus("The audio device is not prepared")
+            completion(.osStatus("The audio device is not prepared"))
+            return
         }
-        let status = AudioDeviceStart(deviceID, proc)
-        guard status == noErr else {
-            stop()
-            if status == kAudioHardwareIllegalOperationError {
-                throw CaptureError.permissionDenied
+        guard ioProcStartToken == nil else {
+            completion(.osStatus("Capture is already starting"))
+            return
+        }
+        let device = deviceID
+        startToken += 1
+        let token = startToken
+        ioProcStartToken = token
+        controlQueue.async { [weak self] in
+            let status = AudioDeviceStart(device, proc)
+            DispatchQueue.main.async {
+                self?.finishStart(
+                    token: token,
+                    device: device,
+                    proc: proc,
+                    status: status,
+                    completion: completion
+                )
             }
-            throw CaptureError.osStatus("Could not start capture (\(fourCC(status)))")
         }
     }
 
+    private func finishStart(
+        token: Int,
+        device: AudioObjectID,
+        proc: AudioDeviceIOProcID,
+        status: OSStatus,
+        completion: (CaptureError?) -> Void
+    ) {
+        if ioProcStartToken == token {
+            ioProcStartToken = nil
+        }
+        guard startToken == token else {
+            AudioDeviceStop(device, proc)
+            AudioDeviceDestroyIOProcID(device, proc)
+            return
+        }
+        guard status == noErr else {
+            stop()
+            if status == kAudioHardwareIllegalOperationError {
+                completion(.permissionDenied)
+            } else {
+                completion(.osStatus("Could not start capture (\(fourCC(status)))"))
+            }
+            return
+        }
+        completion(nil)
+    }
+
     func stop() {
-        if deviceID != 0, let proc = ioProcID {
+        startToken += 1
+        if deviceID != 0, let proc = ioProcID, ioProcStartToken == nil {
             AudioDeviceStop(deviceID, proc)
             AudioDeviceDestroyIOProcID(deviceID, proc)
         }
         ioProcID = nil
         deviceID = 0
+        ioProcStartToken = nil
     }
 
     static func inputFormat(for deviceID: AudioObjectID) -> AudioStreamBasicDescription? {
