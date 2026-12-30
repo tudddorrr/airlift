@@ -3,6 +3,15 @@
 Airlift bundles `cliairplay` v0.5.30 from https://github.com/music-assistant/airplay-cli.
 The notices below cover `cliairplay` and the components linked into its released binaries.
 
+Airlift uses the Tabler `cast` icon from [Tabler Icons](https://github.com/tabler/tabler-icons) in `src/PopoverView.swift`.
+Tabler Icons is Copyright (c) 2020-2026 Paweł Kuna and licensed under the MIT License.
+
+Airlift's Cast control flow in `src/CastStreamer.swift` was written with
+[OpenCastSwift](https://github.com/mhmiles/OpenCastSwift) as a reference for the Cast v2 protocol.
+OpenCastSwift is a separate MIT-licensed Swift implementation of the Google Cast protocol.
+Airlift does not bundle or depend on OpenCastSwift.
+OpenCastSwift is Copyright (c) 2018 Miles Hollingsworth and licensed under the MIT License.
+
 
 `cliairplay` bundles and builds upon third-party software. This file
 inventories that software with its copyright notices and license texts,
@@ -81,6 +90,58 @@ philippe_44@outlook.com" and refers to this license text.
 MIT License
 
 Copyright (c) 2022 philippe44
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (OpenCastSwift — Miles Hollingsworth)
+
+```text
+MIT License
+
+Copyright (c) 2018 Miles Hollingsworth
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License (Tabler Icons — Paweł Kuna)
+
+```text
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

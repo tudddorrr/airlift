@@ -1,6 +1,6 @@
 # Capture and discovery
 
-Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers on the local network. The menu bar streams the picked source to the picked speaker. The `--record` CLI writes WAV for capture diagnostics.
+Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 and Cast speakers on the local network. The menu bar streams the picked source to the picked speaker. The `--record` CLI writes WAV for capture diagnostics.
 
 ## Sources and capture
 
@@ -13,9 +13,10 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 
 ## Discovery
 
-- Speaker rows come from Bonjour discovery of AirPlay 2 services. Rows without the AirPlay 2 feature bits stay hidden.
-- The current Mac's own receiver stays hidden. Other Macs on the network stay listed as AirPlay 2 speakers.
-- The list shows names only. IP resolution starts when lifting starts and is never shown in the popover.
+- Speaker rows come from Bonjour discovery of `_airplay._tcp` and `_googlecast._tcp` services. AirPlay rows without the AirPlay 2 feature bits stay hidden. Cast rows use the device id and friendly name from the TXT record.
+- The current Mac's own receiver stays hidden. Other Macs on the network stay listed as speakers.
+- Cast groups stay listed as one speaker.
+- When a speaker appears as both AirPlay and Cast, the list collapses it into one row with an AirPlay and Cast icon switch. Speakers sort by name, with AirPlay first for the same name. IP resolution starts when lifting starts and is never shown in the popover.
 - The active speaker stays listed while lifting, even when discovery drops its advertisement. After stopping, a selected speaker that discovery has not returned stays listed until another speaker is selected.
 
 ## Hidden devices
@@ -29,7 +30,7 @@ Airlift captures one Audio MIDI Setup input device and finds AirPlay 2 speakers 
 
 ## Permissions
 
-- Airlift uses Microphone and Local Network permissions. The app owns the Local Network grant for its `cliairplay` child, which cannot get its own prompt.
+- Airlift uses Microphone and Local Network permissions. The app owns the Local Network grant for its `cliairplay` child, which cannot get its own prompt. `Info.plist` declares `_airplay._tcp` and `_googlecast._tcp` for Bonjour browsing and the Cast connection.
 - Opening the popover asks for Microphone access when undecided. A denial, or a blocked Local Network browse, adds rows to the Missing permissions card. Each row's button opens the matching System Settings pane and keeps the popover open. Returning to the app retries discovery when the Local Network browser was blocked. While blocked, the empty speaker list waits for Local Network permission.
 - Missing permissions replace the status section instead of showing a capture or stream error. Granted permissions do not appear.
 

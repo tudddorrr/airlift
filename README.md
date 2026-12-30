@@ -2,7 +2,7 @@
 
 https://github.com/user-attachments/assets/3d25cea5-d6d4-4180-9a55-44fc970efc31
 
-Airlift redirects audio input to AirPlay2 speakers.
+Airlift redirects audio input to AirPlay 2 and Cast speakers.
 
 ## Install
 
@@ -31,7 +31,7 @@ Airlift was designed in [Doop](https://doop.design). The designs are [available 
 
 ## Diagnostics
 
-Airlift appends engine activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The logs currently do not rotate.
+Airlift appends streaming activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The logs currently do not rotate.
 
 To record a device capture to a 16-bit PCM WAV instead of streaming it:
 

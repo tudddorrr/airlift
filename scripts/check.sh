@@ -28,11 +28,14 @@ swiftc -O -swift-version 5 src/AudioSources.swift tests/TestSupport.swift tests/
 swiftc -O -swift-version 5 src/Support.swift src/PCMConverter.swift tests/TestSupport.swift tests/pcm-check.swift -o /tmp/airlift-pcm-check -framework AudioToolbox
 /tmp/airlift-pcm-check
 
-swiftc -O -swift-version 5 src/Support.swift src/Streamer.swift tests/TestSupport.swift tests/stream-check.swift -o /tmp/airlift-stream-check
+swiftc -O -swift-version 5 src/Support.swift src/StreamOutput.swift src/Streamer.swift tests/TestSupport.swift tests/stream-check.swift -o /tmp/airlift-stream-check
 /tmp/airlift-stream-check
 
-swiftc -O -swift-version 5 src/Support.swift src/AirPlayFeatures.swift src/AirPlayBrowser.swift tests/TestSupport.swift tests/speaker-check.swift -o /tmp/airlift-speaker-check -framework Network
+swiftc -O -swift-version 5 src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift tests/TestSupport.swift tests/speaker-check.swift -o /tmp/airlift-speaker-check -framework Network
 /tmp/airlift-speaker-check
+
+swiftc -O -swift-version 5 src/Support.swift src/CastProtocol.swift src/WAVStream.swift tests/TestSupport.swift tests/cast-check.swift -o /tmp/airlift-cast-check -framework Network
+/tmp/airlift-cast-check
 
 swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/toggle-check.swift -o /tmp/airlift-toggle-check
 /tmp/airlift-toggle-check

@@ -38,11 +38,14 @@ final class AppModel: ObservableObject {
     private static let waveformPointCount = 128
     private static let maxConnectRetries = 5
 
+    private let log = SessionLog()
     private let capture = DeviceCapture()
     private let outputMute = OutputMute()
     private let loginItem = StartAtLogin()
-    private let browser = AirPlayBrowser()
-    private let streamer = Streamer()
+    private let browser = SpeakerBrowser()
+    private let airPlay = Streamer()
+    private let cast = CastStreamer()
+    private var activeOutput: StreamOutput?
     private var activeResolver: SpeakerResolver?
     private var allSources: [SourceItem] = []
     private var waitingForInput = false
@@ -100,6 +103,32 @@ final class AppModel: ObservableObject {
         selectedSpeaker != nil && !permissionsMissing
     }
 
+    var speakerRows: [SpeakerRow] {
+        makeSpeakerRows(speakers)
+    }
+
+    func isSpeakerRowSelected(_ row: SpeakerRow) -> Bool {
+        row.speakers.contains { $0.id == selectedSpeakerID }
+    }
+
+    func selectedSpeakerKind(in row: SpeakerRow) -> SpeakerKind {
+        if let selected = selectedSpeaker, let match = row.speakers.first(where: { $0.id == selected.id }) {
+            return match.kind
+        }
+        return row.primary.kind
+    }
+
+    func selectSpeakerRow(_ row: SpeakerRow) {
+        let target = row.speakers.first { $0.id == selectedSpeakerID } ?? row.primary
+        selectSpeaker(target.id)
+    }
+
+    func selectSpeakerKind(_ kind: SpeakerKind, in row: SpeakerRow) {
+        log.write("select speaker kind=\(kind.rawValue) name=\(row.primary.name)")
+        guard let target = row.speakers.first(where: { $0.kind == kind }) else { return }
+        selectSpeaker(target.id)
+    }
+
     private init() {
         startAtLogin = loginItem.isEnabled
         hiddenSourceIDs = HiddenDeviceStore.load(key: HiddenDeviceStore.sourceKey)
@@ -122,8 +151,13 @@ final class AppModel: ObservableObject {
         browser.onPermissionPrompt = { [weak self] active in
             self?.browserAwaitingLocalNetwork = active
         }
-        streamer.onEvent = { [weak self] event in
-            self?.handleStreamerEvent(event)
+        airPlay.onEvent = { [weak self] event in
+            guard let self else { return }
+            self.handleOutputEvent(event, from: self.airPlay)
+        }
+        cast.onEvent = { [weak self] event in
+            guard let self else { return }
+            self.handleOutputEvent(event, from: self.cast)
         }
     }
 
@@ -166,7 +200,9 @@ final class AppModel: ObservableObject {
         pendingSource = nil
         stopWaveformTimer()
         resetWaveform()
-        streamer.kill()
+        airPlay.kill()
+        cast.kill()
+        activeOutput = nil
         outputMute.restore()
     }
 
@@ -192,7 +228,11 @@ final class AppModel: ObservableObject {
     }
 
     func selectSpeaker(_ id: String) {
-        guard selectedSpeakerID != id, !hiddenSpeakerIDs.contains(id) else { return }
+        log.write("selectSpeaker id=\(id) current=\(selectedSpeakerID ?? "nil") hidden=\(hiddenSpeakerIDs.contains(id))")
+        guard selectedSpeakerID != id, !hiddenSpeakerIDs.contains(id) else {
+            log.write("selectSpeaker ignored")
+            return
+        }
         selectedSpeakerID = id
         if let retained = retainedSpeaker, retained.id != id {
             retainedSpeaker = nil
@@ -201,6 +241,7 @@ final class AppModel: ObservableObject {
         if case .failed = state {
             state = .idle
         }
+        log.write("selectSpeaker set id=\(id) isLifting=\(isLifting) speaker=\(selectedSpeaker.map { "\($0.kind.rawValue):\($0.name)" } ?? "nil")")
         if isLifting, let source = selectedSource, let speaker = selectedSpeaker {
             startStreaming(source: source, speaker: speaker)
         }
@@ -210,9 +251,6 @@ final class AppModel: ObservableObject {
         hiddenSourceIDs.contains(id)
     }
 
-    func isSpeakerHidden(_ id: String) -> Bool {
-        hiddenSpeakerIDs.contains(id)
-    }
 
     func toggleSourceHidden(_ id: String) {
         guard let next = toggledHiddenIDs(hiddenSourceIDs, id: id, selectedID: selectedSourceID) else { return }
@@ -224,8 +262,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func toggleSpeakerHidden(_ id: String) {
-        guard let next = toggledHiddenIDs(hiddenSpeakerIDs, id: id, selectedID: selectedSpeakerID) else { return }
+    func isSpeakerRowHidden(_ row: SpeakerRow) -> Bool {
+        row.speakers.allSatisfy { hiddenSpeakerIDs.contains($0.id) }
+    }
+
+    func toggleSpeakerRowHidden(_ row: SpeakerRow) {
+        let ids = Set(row.speakers.map(\.id))
+        let next: Set<String>
+        if ids.isSubset(of: hiddenSpeakerIDs) {
+            next = hiddenSpeakerIDs.subtracting(ids)
+        } else {
+            guard !ids.contains(selectedSpeakerID ?? "") else { return }
+            next = hiddenSpeakerIDs.union(ids)
+        }
         hiddenSpeakerIDs = next
         HiddenDeviceStore.save(hiddenSpeakerIDs, key: HiddenDeviceStore.speakerKey)
         let all = allSpeakerList()
@@ -279,10 +328,11 @@ final class AppModel: ObservableObject {
         guard speakerVolume != clamped else { return }
         speakerVolume = clamped
         UserDefaults.standard.set(clamped, forKey: "speakerVolume")
-        streamer.setVolume(clamped)
+        activeOutput?.setVolume(clamped)
     }
 
     func beginLifting() {
+        log.write("beginLifting isLifting=\(isLifting) source=\(selectedSource?.name ?? "nil") speaker=\(selectedSpeaker.map { "\($0.kind.rawValue):\($0.name)" } ?? "nil") state=\(String(describing: state))")
         guard !isLifting else { return }
         startLiftingFromSelection()
     }
@@ -294,7 +344,11 @@ final class AppModel: ObservableObject {
 
     private func startLiftingFromSelection() {
         refreshSources()
-        guard let source = selectedSource, let speaker = selectedSpeaker else { return }
+        guard let source = selectedSource, let speaker = selectedSpeaker else {
+            log.write("startLiftingFromSelection missing source=\(selectedSource?.name ?? "nil") speaker=\(selectedSpeaker?.name ?? "nil")")
+            return
+        }
+        log.write("startLiftingFromSelection source=\(source.name) speaker=\(speaker.kind.rawValue):\(speaker.name)")
         startStreaming(source: source, speaker: speaker)
     }
 
@@ -365,7 +419,8 @@ final class AppModel: ObservableObject {
         startID += 1
         activeResolver?.cancel()
         activeResolver = nil
-        streamer.stop()
+        activeOutput?.stop()
+        activeOutput = nil
         stopActiveAudio()
 
         if muteSource {
@@ -374,6 +429,7 @@ final class AppModel: ObservableObject {
         activeSpeaker = speaker
         retainedSpeaker = nil
         activeSourceName = source.name
+        activeOutput = output(for: speaker)
         state = .connecting
         return startID
     }
@@ -387,6 +443,7 @@ final class AppModel: ObservableObject {
         connectRetryTask?.cancel()
         connectRetryTask = nil
         connectRetryCount = 0
+        log.write("startStreaming source=\(source.name) channels=\(source.inputChannels) speaker=\(speaker.kind.rawValue):\(speaker.name)")
 
         if source.inputChannels == 0 {
             waitForInput(source: source, speaker: speaker)
@@ -407,6 +464,7 @@ final class AppModel: ObservableObject {
                 }
             }
         default:
+            log.write("startStreaming microphone denied")
             handle(.permissionDenied)
         }
     }
@@ -418,7 +476,8 @@ final class AppModel: ObservableObject {
         let currentID = beginLiftSession(source: source, speaker: speaker)
         let resolver = SpeakerResolver()
         activeResolver = resolver
-        resolver.resolve(name: speaker.name) { [weak self] address in
+        log.write("beginStreaming resolving \(speaker.kind.rawValue):\(speaker.name)")
+        resolver.resolve(name: speaker.serviceName, kind: speaker.kind) { [weak self] address in
             guard let self, self.startID == currentID else { return }
             self.activeResolver = nil
             if let ip = address {
@@ -431,8 +490,11 @@ final class AppModel: ObservableObject {
 
     private func launchEngine(source: SourceItem, speaker: SpeakerDevice, ip: String, startID currentID: Int) {
         guard startID == currentID else { return }
+        log.write("launch \(speaker.kind.rawValue) speaker=\(speaker.name) ip=\(ip)")
+        let output = activeOutput ?? self.output(for: speaker)
+        activeOutput = output
         do {
-            try streamer.start(
+            try output.start(
                 ip: ip,
                 txt: speaker.txtArgument,
                 speakerName: speaker.name,
@@ -441,6 +503,7 @@ final class AppModel: ObservableObject {
             )
             pendingSource = source
         } catch {
+            log.write("launch failed: \(error.localizedDescription)")
             failActive(error, stopEngine: true)
         }
     }
@@ -469,7 +532,7 @@ final class AppModel: ObservableObject {
         capture.onBuffer = { [weak self] data in
             guard let self else { return }
             if let pcm = converter.convert(data), !pcm.isEmpty {
-                self.streamer.writePCM(pcm)
+                self.activeOutput?.writePCM(pcm)
             }
             self.captureWaveform(data, channels: channels, sampleRate: sampleRate)
         }
@@ -483,6 +546,11 @@ final class AppModel: ObservableObject {
                 self.startWaveformTimer()
             }
         }
+    }
+
+    private func handleOutputEvent(_ event: StreamerEvent, from output: StreamOutput) {
+        guard activeOutput === output else { return }
+        handleStreamerEvent(event)
     }
 
     private func handleStreamerEvent(_ event: StreamerEvent) {
@@ -516,12 +584,13 @@ final class AppModel: ObservableObject {
                    let source = selectedSource,
                    let speaker = activeSpeaker {
                     connectRetryCount += 1
-                    streamer.stop()
+                    activeOutput?.stop()
                     stopActiveAudio()
                     outputMute.restore()
                     scheduleConnectRetry(source: source, speaker: speaker)
                     return
                 }
+                log.write("stream failed: \(message)")
                 finishActive(.failed(message))
             }
         }
@@ -546,7 +615,7 @@ final class AppModel: ObservableObject {
         activeResolver?.cancel()
         activeResolver = nil
         if stopEngine {
-            streamer.stop()
+            activeOutput?.stop()
         }
         stopActiveAudio()
         outputMute.restore()
@@ -600,6 +669,10 @@ final class AppModel: ObservableObject {
 
     private func selectableSources(_ all: [SourceItem]) -> [SourceItem] {
         selectableDevices(all, hiddenIDs: hiddenSourceIDs) { $0.id }
+    }
+
+    private func output(for speaker: SpeakerDevice) -> StreamOutput {
+        speaker.kind == .cast ? cast : airPlay
     }
 
     private func allSpeakerList() -> [SpeakerDevice] {

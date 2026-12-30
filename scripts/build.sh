@@ -51,7 +51,7 @@ for arch in $ARCHS; do
     "${SOURCES[@]}" \
     -o "$out" \
     -framework AppKit -framework SwiftUI -framework CoreAudio -framework AudioToolbox \
-    -framework AVFoundation -framework Network -framework Combine \
+    -framework AVFoundation -framework Network -framework Security -framework Combine \
     -framework ServiceManagement
   BINARIES+=("$out")
 done

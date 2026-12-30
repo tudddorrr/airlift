@@ -6,7 +6,6 @@ private let menuShortcutWidth: CGFloat = 36
 private let shortcutFeedbackHold: UInt64 = 1_600_000_000
 private let deviceRowHeight: CGFloat = 40
 private let deviceRowSpacing: CGFloat = 4
-private let deviceListMaxHeight: CGFloat = 216
 
 
 struct MenuShortcut {
@@ -328,7 +327,7 @@ struct PopoverView: View {
         if model.localNetworkBlocked {
             return "Waiting for Local Network permission"
         }
-        return model.speakersSettled ? "Make sure your AirPlay 2 speakers are on the same network" : "Looking for speakers…"
+        return model.speakersSettled ? "Make sure your speakers are on the same network" : "Looking for speakers…"
     }
 
     private func speakerSymbol(name: String, model: String) -> String {
@@ -357,23 +356,29 @@ struct PopoverView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             }
-            deviceList(count: model.speakers.count) {
+            deviceList(count: model.speakerRows.count) {
                 VStack(spacing: deviceRowSpacing) {
-                    ForEach(model.speakers) { speaker in
+                    ForEach(model.speakerRows) { row in
                         PickerRow(
-                            title: speaker.name,
-                            icon: speakerSymbol(name: speaker.name, model: speaker.model),
-                            selected: model.selectedSpeakerID == speaker.id,
-                            hidden: model.isSpeakerHidden(speaker.id),
-                            action: { model.selectSpeaker(speaker.id) },
-                            visibilityAction: { model.toggleSpeakerHidden(speaker.id) }
+                            title: row.primary.name,
+                            icon: speakerSymbol(name: row.primary.name, model: row.primary.model),
+                            selected: model.isSpeakerRowSelected(row),
+                            hidden: model.isSpeakerRowHidden(row),
+                            action: { model.selectSpeakerRow(row) },
+                            visibilityAction: { model.toggleSpeakerRowHidden(row) },
+                            accessory: row.isPaired ? AnyView(
+                                SpeakerKindToggle(
+                                    selected: model.selectedSpeakerKind(in: row),
+                                    onSelect: { model.selectSpeakerKind($0, in: row) }
+                                )
+                            ) : nil
                         )
                         .transition(rowTransition(reduceMotion: reduceMotion, rowHeight: deviceRowHeight))
                     }
                 }
             }
         }
-        .animation(reduceMotion ? nil : deviceRowAnimation, value: model.speakers.map(\.id))
+        .animation(reduceMotion ? nil : deviceRowAnimation, value: model.speakerRows.map(\.id))
     }
 
     @ViewBuilder
@@ -569,7 +574,8 @@ struct PopoverView: View {
 
     private func deviceListHeight(_ count: Int) -> CGFloat {
         let full = CGFloat(count) * deviceRowHeight + CGFloat(max(0, count - 1)) * deviceRowSpacing
-        return min(deviceListMaxHeight, full)
+        let maxHeight = 5 * deviceRowHeight + 4 * deviceRowSpacing
+        return min(maxHeight, full)
     }
 }
 
@@ -697,6 +703,7 @@ struct PickerRow: View {
     let hidden: Bool
     let action: () -> Void
     let visibilityAction: () -> Void
+    var accessory: AnyView? = nil
 
     @State private var hoveringRow = false
     @State private var hoveringIcon = false
@@ -738,8 +745,8 @@ struct PickerRow: View {
                 .help(hidden ? "Unhide \(title)" : "Hide \(title)")
             }
 
-            Button(action: action) {
-                HStack(spacing: 12) {
+            if let accessory {
+                Button(action: action) {
                     MarqueeText(
                         text: title,
                         font: FontRamp.body(.medium),
@@ -747,17 +754,41 @@ struct PickerRow: View {
                         lineHeight: 18
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    SelectionDot(selected: selected)
+                    .frame(maxWidth: .infinity, minHeight: deviceRowHeight, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .disabled(hidden)
+                .onHover { hoveringRow = $0 }
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityValue(hidden ? "Hidden" : "")
+
+                accessory
+
+                SelectionDot(selected: selected)
+            } else {
+                Button(action: action) {
+                    HStack(spacing: 12) {
+                        MarqueeText(
+                            text: title,
+                            font: FontRamp.body(.medium),
+                            color: Palette.ink,
+                            lineHeight: 18
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        SelectionDot(selected: selected)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: deviceRowHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(hidden)
+                .onHover { hoveringRow = $0 }
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityValue(hidden ? "Hidden" : "")
             }
-            .buttonStyle(.plain)
-            .disabled(hidden)
-            .onHover { hoveringRow = $0 }
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityValue(hidden ? "Hidden" : "")
         }
         .padding(.horizontal, 12)
         .frame(height: deviceRowHeight)
@@ -775,6 +806,64 @@ struct PickerRow: View {
                 .foregroundColor(iconColor)
         }
         .frame(width: 24, height: 24)
+    }
+}
+
+private enum ProtocolGlyph {
+    // Cast glyph from Tabler Icons (https://tabler.io/icons), MIT licensed. See THIRD_PARTY_NOTICES.md.
+    static let cast: NSImage = {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><g fill=\"none\" stroke=\"black\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\"><path d=\"M3 19h.01M7 19a4 4 0 0 0-4-4m8 4a8 8 0 0 0-8-8\"/><path d=\"M15 19h3a3 3 0 0 0 3-3V8a3 3 0 0 0-3-3H6a3 3 0 0 0-2.8 2\"/></g></svg>"
+        let image = NSImage(data: Data(svg.utf8)) ?? NSImage()
+        image.isTemplate = true
+        return image
+    }()
+}
+
+struct SpeakerKindToggle: View {
+    let selected: SpeakerKind
+    let onSelect: (SpeakerKind) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            button(for: .airPlay)
+            button(for: .cast)
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line, lineWidth: 1))
+    }
+
+    private func button(for kind: SpeakerKind) -> some View {
+        let isSelected = kind == selected
+        return Button {
+            onSelect(kind)
+        } label: {
+            Group {
+                if kind == .airPlay {
+                    Image(systemName: "airplayvideo")
+                        .font(.system(size: 12, weight: .medium))
+                } else {
+                    Image(nsImage: ProtocolGlyph.cast)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                }
+            }
+            .frame(width: 16, height: 16)
+            .foregroundColor(isSelected ? Palette.accent : Palette.icon)
+            .frame(width: 24, height: 20)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(isSelected ? Palette.ground : Color.clear)
+                    .shadow(color: Color.black.opacity(isSelected ? 0.14 : 0), radius: 1, x: 0, y: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(kind.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(kind.label)
     }
 }
 
