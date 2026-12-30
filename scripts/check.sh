@@ -16,36 +16,60 @@ for asset in AppIcon.icns menubar-idle.png menubar-idle@2x.png menubar-lost.png 
   test -s "Airlift.app/Contents/Resources/$asset"
 done
 
-swiftc -O -swift-version 5 src/AirPlayFeatures.swift tests/TestSupport.swift tests/feature-check.swift -o /tmp/airlift-feature-check
-/tmp/airlift-feature-check
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 
-swiftc -O -swift-version 5 src/HiddenDevices.swift tests/TestSupport.swift tests/hidden-check.swift -o /tmp/airlift-hidden-check
-/tmp/airlift-hidden-check
+PIDS=()
+NAMES=()
+MAX_JOBS="$(sysctl -n hw.ncpu)"
+build_check() {
+  local name="$1"
+  shift
+  # bash 3.2 has no wait -n, so poll the job table to cap parallel compiles
+  while [ "$(jobs -rp | wc -l)" -ge "$MAX_JOBS" ]; do
+    sleep 0.1
+  done
+  swiftc -O -swift-version 5 "$@" -o "$TMP/$name" >"$TMP/$name.log" 2>&1 &
+  PIDS+=($!)
+  NAMES+=("$name")
+}
 
-swiftc -O -swift-version 5 src/AudioSources.swift tests/TestSupport.swift tests/source-check.swift -o /tmp/airlift-source-check -framework CoreAudio
-/tmp/airlift-source-check
+# each tests/*-check.swift lists its product sources and frameworks in its first lines
+for test in tests/*-check.swift; do
+  name="$(basename "$test" -check.swift)"
+  sources=()
+  frameworks=()
 
-swiftc -O -swift-version 5 src/Support.swift src/PCMConverter.swift tests/TestSupport.swift tests/pcm-check.swift -o /tmp/airlift-pcm-check -framework AudioToolbox
-/tmp/airlift-pcm-check
+  while IFS= read -r line; do
+    case "$line" in
+      "// sources: "*) read -r -a sources <<< "${line#// sources: }" ;;
+      "// frameworks: "*) read -r -a frameworks <<< "${line#// frameworks: }" ;;
+    esac
+  done <"$test"
 
-swiftc -O -swift-version 5 src/Support.swift src/StreamOutput.swift src/Streamer.swift tests/TestSupport.swift tests/stream-check.swift -o /tmp/airlift-stream-check
-/tmp/airlift-stream-check
+  args=("${sources[@]}" tests/TestSupport.swift "$test")
+  if [ "${#frameworks[@]}" -gt 0 ]; then
+    for framework in "${frameworks[@]}"; do
+      args+=(-framework "$framework")
+    done
+  fi
+  build_check "$name" "${args[@]}"
+done
 
-swiftc -O -swift-version 5 src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift tests/TestSupport.swift tests/speaker-check.swift -o /tmp/airlift-speaker-check -framework Network
-/tmp/airlift-speaker-check
+# collect every build before running binaries, so all failed logs print together
+failed=0
+for i in "${!PIDS[@]}"; do
+  if ! wait "${PIDS[$i]}"; then
+    echo "build failed: ${NAMES[$i]}" >&2
+    cat "$TMP/${NAMES[$i]}.log" >&2
+    failed=1
+  fi
+done
 
-swiftc -O -swift-version 5 src/Support.swift src/CastProtocol.swift src/WAVStream.swift tests/TestSupport.swift tests/cast-check.swift -o /tmp/airlift-cast-check -framework Network
-/tmp/airlift-cast-check
+if [ "$failed" -ne 0 ]; then
+  exit 1
+fi
 
-swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/toggle-check.swift -o /tmp/airlift-toggle-check
-/tmp/airlift-toggle-check
-
-swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/rotation-check.swift -o /tmp/airlift-rotation-check
-/tmp/airlift-rotation-check
-
-
-swiftc -O -swift-version 5 src/Support.swift src/PlaneShape.swift src/MenuBarIcon.swift tests/TestSupport.swift tests/menubar-check.swift -o /tmp/airlift-menubar-check -framework AppKit -framework SwiftUI
-/tmp/airlift-menubar-check
-
-swiftc -O -swift-version 5 src/Support.swift src/Theme.swift src/PlaneShape.swift src/LiftRouteView.swift tests/TestSupport.swift tests/lift-route-check.swift -o /tmp/airlift-lift-route-check -framework AppKit -framework SwiftUI
-/tmp/airlift-lift-route-check
+for name in "${NAMES[@]}"; do
+  "$TMP/$name"
+done

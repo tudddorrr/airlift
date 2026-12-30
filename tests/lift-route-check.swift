@@ -1,3 +1,6 @@
+// sources: src/Support.swift src/Theme.swift src/PlaneShape.swift src/LiftRouteView.swift
+// frameworks: AppKit SwiftUI
+
 import Foundation
 
 @main

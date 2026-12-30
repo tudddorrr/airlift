@@ -1,3 +1,6 @@
+// sources: src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift
+// frameworks: Network
+
 import Foundation
 import Network
 import dnssd

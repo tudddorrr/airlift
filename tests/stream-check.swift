@@ -1,3 +1,5 @@
+// sources: src/Support.swift src/StreamOutput.swift src/Streamer.swift
+
 import Foundation
 
 @main

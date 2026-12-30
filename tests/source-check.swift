@@ -1,3 +1,6 @@
+// sources: src/AudioSources.swift
+// frameworks: CoreAudio
+
 import Foundation
 import CoreAudio
 

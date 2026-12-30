@@ -1,3 +1,6 @@
+// sources: src/Support.swift src/PCMConverter.swift
+// frameworks: AudioToolbox
+
 import Foundation
 import AudioToolbox
 

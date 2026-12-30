@@ -1,3 +1,6 @@
+// sources: src/Support.swift src/PlaneShape.swift src/MenuBarIcon.swift
+// frameworks: AppKit SwiftUI
+
 import Foundation
 import AppKit
 
