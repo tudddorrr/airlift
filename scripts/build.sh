@@ -79,6 +79,7 @@ for state in idle lost; do
 done
 
 SOURCES=(src/*.swift)
+PIDS=()
 BINARIES=()
 for arch in "${ARCH_LIST[@]}"; do
   echo "compiling Airlift for $arch"
@@ -88,9 +89,25 @@ for arch in "${ARCH_LIST[@]}"; do
     -o "$out" \
     -framework AppKit -framework SwiftUI -framework CoreAudio -framework AudioToolbox \
     -framework AVFoundation -framework Network -framework Security -framework Combine \
-    -framework ServiceManagement
+    -framework ServiceManagement >"$TMP/Airlift-$arch.log" 2>&1 &
+  PIDS+=($!)
   BINARIES+=("$out")
 done
+
+failed=0
+for i in "${!PIDS[@]}"; do
+  if ! wait "${PIDS[$i]}"; then
+    echo "compile failed for ${ARCH_LIST[$i]}" >&2
+    cat "$TMP/Airlift-${ARCH_LIST[$i]}.log" >&2
+    failed=1
+  elif [ -s "$TMP/Airlift-${ARCH_LIST[$i]}.log" ]; then
+    cat "$TMP/Airlift-${ARCH_LIST[$i]}.log" >&2
+  fi
+done
+
+if [ "$failed" -ne 0 ]; then
+  exit 1
+fi
 
 if [ "${#BINARIES[@]}" -eq 1 ]; then
   cp "${BINARIES[0]}" "$APP/Contents/MacOS/Airlift"
