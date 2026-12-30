@@ -44,6 +44,10 @@ enum Palette {
     static let secondaryLine = Color(hex: 0xE4E1DB)
 }
 
+func speakerKindIconColor(kindSelected: Bool, rowSelected: Bool) -> Color {
+    kindSelected && rowSelected ? Palette.accent : Palette.icon
+}
+
 enum FontRamp {
     static let title = Font.system(size: 22, weight: .heavy)
 

@@ -369,6 +369,7 @@ struct PopoverView: View {
                             accessory: row.isPaired ? AnyView(
                                 SpeakerKindToggle(
                                     selected: model.selectedSpeakerKind(in: row),
+                                    rowSelected: model.isSpeakerRowSelected(row),
                                     onSelect: { model.selectSpeakerKind($0, in: row) }
                                 )
                             ) : nil
@@ -797,6 +798,7 @@ private enum ProtocolGlyph {
 
 struct SpeakerKindToggle: View {
     let selected: SpeakerKind
+    let rowSelected: Bool
     let onSelect: (SpeakerKind) -> Void
 
     var body: some View {
@@ -827,7 +829,7 @@ struct SpeakerKindToggle: View {
                 }
             }
             .frame(width: 16, height: 16)
-            .foregroundColor(isSelected ? Palette.accent : Palette.icon)
+            .foregroundColor(speakerKindIconColor(kindSelected: isSelected, rowSelected: rowSelected))
             .frame(width: 24, height: 20)
             .background(
                 RoundedRectangle(cornerRadius: 4)
