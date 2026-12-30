@@ -8,8 +8,9 @@ final class Streamer: StreamOutput {
     private let lock = NSLock()
     private var activeStdin: StdinWriter?
     private var currentRun: EngineRun?
+    private let stopQueue = DispatchQueue(label: "site.tscu.airlift.streamer-stop")
 
-    func start(ip: String, txt: String, speakerName: String, volume: Int, native: Bool) throws {
+    func start(ip: String, txt: String, speakerName: String, volume: Int, native: Bool, adoptReceiverVolume: Bool) throws {
         signal(SIGPIPE, SIG_IGN)
 
         if let existing = currentRun {
@@ -38,7 +39,7 @@ final class Streamer: StreamOutput {
             "--protocol", "airplay2",
             "--port", "7000",
             "--cmdpipe", fifoPath,
-            "--timing", "ntp",
+            "--timing", "auto",
             "--client-name", "Airlift",
             "--samplerate", "\(StreamFormat.sampleRate)",
             "--bitdepth", "16",
@@ -116,25 +117,18 @@ final class Streamer: StreamOutput {
         sendVolume(run: run)
     }
 
-    func stop() {
-        guard let run = currentRun else { return }
-        run.stopRequested = true
-        clearActiveStdin(run)
-
-        run.cmdPipe.send("ACTION=STOP\n")
-        log.write("cmd: ACTION=STOP")
-        run.stdin.close()
-
-        let process = run.process
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self, weak run] in
-            guard let self, let run, self.currentRun === run, process.isRunning else { return }
-            self.log.write("stop timed out; terminating cliairplay")
-            process.terminate()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self, weak run] in
-                guard let self, let run, self.currentRun === run, process.isRunning else { return }
-                self.log.write("stop timed out; killing cliairplay")
-                Darwin.kill(process.processIdentifier, SIGKILL)
+    func stop(_ completion: @escaping () -> Void) {
+        if let run = currentRun {
+            run.stopRequested = true
+            currentRun = nil
+            clearActiveStdin(run)
+            stopQueue.async { [weak self] in
+                self?.teardown(run)
+                completion()
             }
+        } else {
+            // A stop still in flight must finish before a new engine starts.
+            stopQueue.async(execute: completion)
         }
     }
 
@@ -143,7 +137,27 @@ final class Streamer: StreamOutput {
         run.stopRequested = true
         currentRun = nil
         clearActiveStdin(run)
-        finish(run, waitSynchronously: true)
+        teardown(run)
+    }
+
+    private func teardown(_ run: EngineRun) {
+        // TEARDOWN kills an LG webOS TV's AirPlay service; STANDBY plus SIGKILL skips it.
+        run.cmdPipe.send("ACTION=STANDBY\n")
+        log.write("cmd: ACTION=STANDBY")
+
+        let process = run.process
+        Streamer.waitForExit(process, seconds: 0.5)
+        if process.isRunning {
+            Darwin.kill(process.processIdentifier, SIGKILL)
+            Streamer.waitForExit(process, seconds: 1.0)
+        }
+        if process.isRunning {
+            log.write("kill timed out")
+        }
+
+        closeChannels(run)
+        try? FileManager.default.removeItem(atPath: run.tempDir)
+        log.write("cliairplay exited status=\(process.isRunning ? "killed" : "\(process.terminationStatus)")")
     }
 
     private func abandon(_ run: EngineRun) {
@@ -152,26 +166,8 @@ final class Streamer: StreamOutput {
             currentRun = nil
             clearActiveStdin(run)
         }
-        finish(run, waitSynchronously: false)
-    }
-
-    private func finish(_ run: EngineRun, waitSynchronously: Bool) {
-        closeChannels(run)
-        let process = run.process
-        if process.isRunning {
-            process.terminate()
-        }
-        let record = { [weak self] in
-            if process.isRunning {
-                Streamer.waitForTermination(process)
-            }
-            self?.log.write("cliairplay exited status=\(process.isRunning ? "killed" : "\(process.terminationStatus)")")
-            try? FileManager.default.removeItem(atPath: run.tempDir)
-        }
-        if waitSynchronously {
-            record()
-        } else {
-            DispatchQueue.global(qos: .userInitiated).async(execute: record)
+        stopQueue.async { [weak self] in
+            self?.teardown(run)
         }
     }
 
@@ -184,14 +180,6 @@ final class Streamer: StreamOutput {
         let deadline = Date().addingTimeInterval(seconds)
         while process.isRunning, Date() < deadline {
             usleep(50_000)
-        }
-    }
-
-    private static func waitForTermination(_ process: Process) {
-        waitForExit(process, seconds: 2.0)
-        if process.isRunning {
-            Darwin.kill(process.processIdentifier, SIGKILL)
-            waitForExit(process, seconds: 1.0)
         }
     }
 
@@ -319,6 +307,10 @@ final class Streamer: StreamOutput {
         message.hasSuffix("is on the same network")
     }
 
+    static func isAirPlayReconnect(_ message: String) -> Bool {
+        message.hasPrefix("AirPlay on ") && message.hasSuffix(" is not responding")
+    }
+
     static func isNetworkFailure(_ line: String) -> Bool {
         let lower = line.lowercased()
         return lower.contains("no route to host")
@@ -341,17 +333,21 @@ final class Streamer: StreamOutput {
             let rest = line[range.upperBound...]
             code = String(rest.prefix { !$0.isWhitespace })
         }
-        if code == "connect_failed" {
-            return "Check that \(speakerName) is on the same network"
-        }
+        var detail = ""
         if let start = line.range(of: "detail=\"") {
             let rest = line[start.upperBound...]
             if let end = rest.firstIndex(of: "\"") {
-                let detail = String(rest[..<end])
-                if !detail.isEmpty {
-                    return detail
-                }
+                detail = String(rest[..<end])
             }
+        }
+        if code == "connect_failed" {
+            if detail == "native AirPlay 2 connect failed" {
+                return "AirPlay on \(speakerName) is not responding"
+            }
+            return "Check that \(speakerName) is on the same network"
+        }
+        if !detail.isEmpty {
+            return detail
         }
         return "The stream failed"
     }

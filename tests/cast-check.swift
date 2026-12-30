@@ -59,6 +59,23 @@ struct CastCheck {
         let payload = CastJSON.decode(CastJSON.encode(["type": "STOP", "requestId": 7]))
         expect(payload?["type"] as? String == "STOP", "json payload round trips")
         expect((payload?["requestId"] as? NSNumber)?.intValue == 7, "json number survives")
+
+        expect(CastReceiverVolume.level(from: ["volume": ["level": 0.6]]) == 60, "receiver volume maps to percent")
+        expect(CastReceiverVolume.level(from: ["volume": ["level": 0.6, "muted": true]]) == 0, "muted receiver volume reads as zero")
+        expect(CastReceiverVolume.level(from: ["volume": ["level": 1.5]]) == 100, "receiver volume clamps high")
+        expect(CastReceiverVolume.level(from: [:]) == nil, "missing volume stays nil")
+
+        let deadline = Date(timeIntervalSince1970: 100)
+        let late = receiverVolumeUpdate(incoming: 40, current: 60, reported: nil, ready: false, adopt: false, syncDeadline: deadline, now: deadline)
+        expect(late == ReceiverVolumeUpdate(ready: true, reported: 40, volume: 40, emit: true), "sync deadline adopts a mismatched receiver volume and reports it")
+        let echo = receiverVolumeUpdate(incoming: 60, current: 60, reported: nil, ready: false, adopt: false, syncDeadline: deadline, now: deadline)
+        expect(echo.emit == false && echo.ready == true, "a receiver volume that echoes ours settles without reporting")
+        let pending = receiverVolumeUpdate(incoming: 40, current: 60, reported: nil, ready: false, adopt: false, syncDeadline: deadline, now: deadline.addingTimeInterval(-1))
+        expect(pending == ReceiverVolumeUpdate(ready: false, reported: nil, volume: 60, emit: false), "a mismatched volume before the deadline keeps waiting")
+        let adopted = receiverVolumeUpdate(incoming: 40, current: 60, reported: 60, ready: true, adopt: true, syncDeadline: nil, now: Date())
+        expect(adopted == ReceiverVolumeUpdate(ready: true, reported: 40, volume: 40, emit: true), "an adopting receiver reports its volume changes")
+        let steady = receiverVolumeUpdate(incoming: 40, current: 60, reported: 40, ready: true, adopt: true, syncDeadline: nil, now: Date())
+        expect(steady.emit == false && steady.volume == 60, "an unchanged receiver volume reports nothing")
     }
 
     private static func checkWAVHeader() {

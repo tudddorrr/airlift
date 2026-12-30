@@ -30,6 +30,14 @@ struct StreamCheck {
         expect(!Streamer.isNetworkFailure("[STATUS] playing elapsed_ms=1000"), "normal status is not a route failure")
         expect(Streamer.isNetworkGuidance("Check that Study is on the same network"), "network guidance is retried")
         expect(!Streamer.isNetworkGuidance("The stream failed"), "other failures are not retried")
+
+        let refused = Streamer.failureMessage(
+            for: "[STATUS] error code=connect_failed http=0 detail=\"native AirPlay 2 connect failed\"",
+            speakerName: "Study"
+        )
+        expect(refused == "AirPlay on Study is not responding", "refused AirPlay port is retried")
+        expect(Streamer.isAirPlayReconnect(refused), "refused AirPlay message is recognized")
+        expect(!Streamer.isAirPlayReconnect("Check that Study is on the same network"), "network guidance is not an AirPlay refusal")
         expect(
             Streamer.exitMessage(status: 1, speakerName: "Study", networkFailure: true)
                 == "Check that Study is on the same network",

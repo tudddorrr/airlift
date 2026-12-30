@@ -12,7 +12,7 @@ private struct CLIOptions {
 private let usage = """
 usage: Airlift --record <out.wav> [--source <device name>] [--seconds <n>] [--mute]
   --record   write captured audio to a 16-bit PCM WAV at the capture rate
-  --source   audio device to capture (default first input device)
+  --source   audio device or System audio to capture (default first input device)
   --seconds  capture duration in seconds (default 10)
   --mute     mute the default output while capturing
   --help     show this message
@@ -27,6 +27,9 @@ private func reportError(_ error: Error) {
         printError(captureError.message)
         if case .permissionDenied = captureError {
             printError("Allow Terminal or Airlift microphone access in System Settings > Privacy & Security > Microphone.")
+        }
+        if case .audioPermissionDenied = captureError {
+            printError("Allow Terminal or Airlift system audio recording in System Settings > Privacy & Security > System Audio Recording.")
         }
     } else {
         printError(error.localizedDescription)
@@ -48,6 +51,27 @@ private func ensureMicrophoneAccess() -> Bool {
         return granted
     default:
         return false
+    }
+}
+
+private func ensureAudioCaptureAccess() -> Bool {
+    switch AudioCapturePermission.status {
+    case .authorized:
+        return true
+    case .denied:
+        return false
+    case .unknown:
+        var granted = false
+        var done = false
+        AudioCapturePermission.requestAccess { ok in
+            granted = ok
+            done = true
+        }
+        let deadline = Date().addingTimeInterval(60)
+        while !done && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        return granted
     }
 }
 
@@ -114,13 +138,21 @@ func runRecordCLI(_ args: [String]) -> Int32 {
         return 1
     }
 
-    guard ensureMicrophoneAccess() else {
-        printError("Microphone access is required.")
-        printError("Allow Terminal or Airlift microphone access in System Settings > Privacy & Security > Microphone.")
-        return 1
+    if source.isTap {
+        guard ensureAudioCaptureAccess() else {
+            printError("System Audio Recording access is required.")
+            printError("Allow Terminal or Airlift system audio recording in System Settings > Privacy & Security > System Audio Recording.")
+            return 1
+        }
+    } else {
+        guard ensureMicrophoneAccess() else {
+            printError("Microphone access is required.")
+            printError("Allow Terminal or Airlift microphone access in System Settings > Privacy & Security > Microphone.")
+            return 1
+        }
     }
 
-    let capture = DeviceCapture()
+    let capture: AudioCapture = source.isTap ? TapCapture() : DeviceCapture()
     var recorder: WAVRecorder?
 
     do {

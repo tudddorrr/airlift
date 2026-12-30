@@ -2,7 +2,16 @@ import Foundation
 import CoreAudio
 import AudioToolbox
 
-final class DeviceCapture {
+protocol AudioCapture: AnyObject {
+    var onBuffer: ((Data) -> Void)? { get set }
+
+    func prepare(source: SourceItem) throws -> AudioStreamBasicDescription
+    func start(completion: @escaping (CaptureError?) -> Void)
+    func stop()
+    func currentFormat(for source: SourceItem) -> AudioStreamBasicDescription?
+}
+
+final class DeviceCapture: AudioCapture {
     var onBuffer: ((Data) -> Void)?
 
     private var deviceID: AudioObjectID = 0
@@ -110,6 +119,10 @@ final class DeviceCapture {
         ioProcStartToken = nil
     }
 
+    func currentFormat(for source: SourceItem) -> AudioStreamBasicDescription? {
+        DeviceCapture.inputFormat(for: source.deviceID)
+    }
+
     static func inputFormat(for deviceID: AudioObjectID) -> AudioStreamBasicDescription? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreamFormat,
@@ -122,7 +135,7 @@ final class DeviceCapture {
         return status == noErr ? streamFormat : nil
     }
 
-    private static func canonical(_ inputData: UnsafePointer<AudioBufferList>, format: AudioStreamBasicDescription) -> Data? {
+    static func canonical(_ inputData: UnsafePointer<AudioBufferList>, format: AudioStreamBasicDescription) -> Data? {
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
         let channels = Int(format.mChannelsPerFrame)
         let bytesPerSample = 4

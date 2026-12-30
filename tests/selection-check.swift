@@ -1,4 +1,4 @@
-// sources: src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift src/Selection.swift
+// sources: src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift src/Selection.swift src/MDNS.swift src/CastProbe.swift
 // frameworks: Network
 
 import Foundation

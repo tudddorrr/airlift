@@ -20,6 +20,7 @@ func fourCC(_ status: OSStatus) -> String {
 
 enum CaptureError: Error {
     case permissionDenied
+    case audioPermissionDenied
     case sourceUnavailable(String)
     case unsupportedFormat
     case osStatus(String)
@@ -28,6 +29,8 @@ enum CaptureError: Error {
         switch self {
         case .permissionDenied:
             return "Airlift doesn't have permission to capture audio"
+        case .audioPermissionDenied:
+            return "Airlift doesn't have permission to record system audio"
         case .sourceUnavailable(let message):
             return message
         case .unsupportedFormat:

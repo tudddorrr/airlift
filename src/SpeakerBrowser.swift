@@ -39,6 +39,7 @@ struct SpeakerDevice: Identifiable, Equatable {
     let txt: [String: String]
     let kind: SpeakerKind
     let serviceName: String
+    let resolvedIP: String?
 
     init(
         id: String,
@@ -46,7 +47,8 @@ struct SpeakerDevice: Identifiable, Equatable {
         model: String,
         txt: [String: String],
         kind: SpeakerKind = .airPlay,
-        serviceName: String? = nil
+        serviceName: String? = nil,
+        resolvedIP: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -54,6 +56,7 @@ struct SpeakerDevice: Identifiable, Equatable {
         self.txt = txt
         self.kind = kind
         self.serviceName = serviceName ?? name
+        self.resolvedIP = resolvedIP
     }
 }
 
@@ -74,7 +77,7 @@ extension SpeakerDevice {
     }
 }
 
-func castSpeaker(from txt: [String: String], serviceName: String) -> SpeakerDevice {
+func castSpeaker(from txt: [String: String], serviceName: String, resolvedIP: String? = nil) -> SpeakerDevice {
     let rawID = nonEmptyText(txt["id"]) ?? serviceName
     let name = nonEmptyText(txt["fn"]) ?? serviceName
     let model = nonEmptyText(txt["md"]) ?? ""
@@ -84,8 +87,36 @@ func castSpeaker(from txt: [String: String], serviceName: String) -> SpeakerDevi
         model: model,
         txt: txt,
         kind: .cast,
-        serviceName: serviceName
+        serviceName: serviceName,
+        resolvedIP: resolvedIP
     )
+}
+
+func isLocalSpeaker(
+    id: String,
+    names: [String],
+    localServiceNames: Set<String>,
+    localDeviceIDs: inout Set<String>
+) -> Bool {
+    if names.contains(where: { localServiceNames.contains($0.lowercased()) }) {
+        localDeviceIDs.insert(id)
+        return true
+    }
+    return localDeviceIDs.contains(id)
+}
+
+func mergedCastDevices(browse: [SpeakerDevice], probe: [SpeakerDevice]) -> [SpeakerDevice] {
+    var byID: [String: SpeakerDevice] = [:]
+    for device in browse {
+        byID[device.id] = device
+    }
+    for device in probe {
+        if let existing = byID[device.id], existing.resolvedIP != nil, device.resolvedIP == nil {
+            continue
+        }
+        byID[device.id] = device
+    }
+    return Array(byID.values)
 }
 
 private func nonEmptyText(_ value: String?) -> String? {
@@ -147,29 +178,14 @@ func speakerOrder(_ lhs: SpeakerDevice, _ rhs: SpeakerDevice) -> Bool {
     return lhs.id < rhs.id
 }
 
-func speakerList(discovered: [SpeakerDevice], active: SpeakerDevice?, isLifting: Bool, retained: SpeakerDevice? = nil) -> [SpeakerDevice] {
-    let extra = isLifting ? active : retained
-    guard let extra, !discovered.contains(where: { $0.id == extra.id }) else {
+func speakerList(discovered: [SpeakerDevice], active: SpeakerDevice?, isLifting: Bool) -> [SpeakerDevice] {
+    guard isLifting, let active, !discovered.contains(where: { $0.id == active.id }) else {
         return discovered
     }
     var merged = discovered
-    merged.append(extra)
+    merged.append(active)
     merged.sort(by: speakerOrder)
     return merged
-}
-
-func retentionAfterDiscovery(
-    selected: SpeakerDevice?,
-    currentRetained: SpeakerDevice?,
-    discovered: [SpeakerDevice]
-) -> SpeakerDevice? {
-    if let selected, !discovered.contains(where: { $0.id == selected.id }) {
-        return selected
-    }
-    if let currentRetained, !discovered.contains(where: { $0.id == currentRetained.id }) {
-        return currentRetained
-    }
-    return nil
 }
 
 final class SpeakerBrowser {
@@ -179,10 +195,13 @@ final class SpeakerBrowser {
 
     private var airPlayBrowser: NWBrowser?
     private var castBrowser: NWBrowser?
+    private let castProbe = CastProbe()
     private var settleWork: DispatchWorkItem?
     private var settled = false
+    private var active = false
     private var airPlayLatest: [SpeakerDevice] = []
     private var castLatest: [SpeakerDevice] = []
+    private var castProbeLatest: [SpeakerDevice] = []
     private var latest: [SpeakerDevice] = []
     private var airPlayAwaiting = false
     private var castAwaiting = false
@@ -204,9 +223,11 @@ final class SpeakerBrowser {
 
     func start() {
         stop()
+        active = true
         settled = false
         airPlayLatest = []
         castLatest = []
+        castProbeLatest = []
         latest = []
         airPlayBlocked = false
         castBlocked = false
@@ -216,6 +237,10 @@ final class SpeakerBrowser {
 
         airPlayBrowser = makeBrowser(serviceType: "_airplay._tcp", kind: .airPlay)
         castBrowser = makeBrowser(serviceType: "_googlecast._tcp", kind: .cast)
+        castProbe.onUpdate = { [weak self] devices in
+            self?.handleCastProbe(devices)
+        }
+        castProbe.start()
 
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.settled else { return }
@@ -227,6 +252,9 @@ final class SpeakerBrowser {
     }
 
     func stop() {
+        active = false
+        castProbe.stop()
+        castProbeLatest = []
         settleWork?.cancel()
         settleWork = nil
         airPlayBrowser?.cancel()
@@ -307,11 +335,7 @@ final class SpeakerBrowser {
             }
 
             let id = txt["deviceid"] ?? name
-            if localServiceNames.contains(name.lowercased()) {
-                localDeviceIDs.insert(id)
-                continue
-            }
-            if localDeviceIDs.contains(id) {
+            if isLocalSpeaker(id: id, names: [name], localServiceNames: localServiceNames, localDeviceIDs: &localDeviceIDs) {
                 continue
             }
             guard seen.insert(id).inserted else { continue }
@@ -348,12 +372,12 @@ final class SpeakerBrowser {
             }
 
             let device = castSpeaker(from: txt, serviceName: serviceName)
-            if localServiceNames.contains(serviceName.lowercased())
-                || localServiceNames.contains(device.name.lowercased()) {
-                localDeviceIDs.insert(device.id)
-                continue
-            }
-            if localDeviceIDs.contains(device.id) {
+            if isLocalSpeaker(
+                id: device.id,
+                names: [serviceName, device.name],
+                localServiceNames: localServiceNames,
+                localDeviceIDs: &localDeviceIDs
+            ) {
                 continue
             }
             guard seen.insert(device.id).inserted else { continue }
@@ -366,8 +390,30 @@ final class SpeakerBrowser {
         finishUpdate()
     }
 
+    private func handleCastProbe(_ devices: [SpeakerDevice]) {
+        guard active else { return }
+        var filtered: [SpeakerDevice] = []
+        for device in devices {
+            if isLocalSpeaker(
+                id: device.id,
+                names: [device.serviceName, device.name],
+                localServiceNames: localServiceNames,
+                localDeviceIDs: &localDeviceIDs
+            ) {
+                continue
+            }
+            filtered.append(device)
+        }
+        castProbeLatest = filtered
+        finishUpdate()
+    }
+
+    private func mergedCast() -> [SpeakerDevice] {
+        mergedCastDevices(browse: castLatest, probe: castProbeLatest)
+    }
+
     private func finishUpdate() {
-        let devices = (airPlayLatest + castLatest).sorted(by: speakerOrder)
+        let devices = (airPlayLatest + mergedCast()).sorted(by: speakerOrder)
         latest = devices
         emit()
     }

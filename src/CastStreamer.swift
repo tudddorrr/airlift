@@ -11,7 +11,7 @@ final class CastStreamer: StreamOutput {
     private let log = SessionLog.shared
     private var run: CastRun?
 
-    func start(ip: String, txt: String, speakerName: String, volume: Int, native: Bool) throws {
+    func start(ip: String, txt: String, speakerName: String, volume: Int, native: Bool, adoptReceiverVolume: Bool) throws {
         log.write("cast: start requested for \(speakerName) at \(ip)")
 
         guard let localIP = CastStreamer.localIPv4Address(toward: ip) else {
@@ -20,9 +20,15 @@ final class CastStreamer: StreamOutput {
         }
 
         try queue.sync {
-            teardownCurrent(immediate: true)
+            teardownCurrent {}
 
-            let run = CastRun(ip: ip, localIP: localIP, speakerName: speakerName, volume: volume)
+            let run = CastRun(
+                ip: ip,
+                localIP: localIP,
+                speakerName: speakerName,
+                volume: volume,
+                adoptReceiverVolume: adoptReceiverVolume
+            )
             self.run = run
 
             let server = WAVStreamServer(localIP: localIP, allowedClient: ip)
@@ -73,40 +79,56 @@ final class CastStreamer: StreamOutput {
         }
     }
 
-    func stop() {
-        queue.sync {
-            teardownCurrent(immediate: false)
+    func stop(_ completion: @escaping () -> Void) {
+        queue.async { [weak self] in
+            self?.teardownCurrent(completion: completion)
         }
     }
 
     func kill() {
-        queue.sync {
-            teardownCurrent(immediate: true)
-        }
+        let semaphore = DispatchSemaphore(value: 0)
+        stop { semaphore.signal() }
+        _ = semaphore.wait(timeout: .now() + 1.5)
     }
 
-    private func teardownCurrent(immediate: Bool) {
-        guard let run = self.run else { return }
+    private func teardownCurrent(completion: @escaping () -> Void) {
+        guard let run = self.run else {
+            completion()
+            return
+        }
 
-        if !run.stopRequested, !immediate, run.connectionReady, let connection = run.connection {
+        if !run.stopRequested, run.connectionReady, let connection = run.connection {
             run.stopRequested = true
             stopHeartbeat(run)
             run.server?.stop()
             run.server = nil
             run.connection = nil
             connection.stateUpdateHandler = nil
-            sendStopMessages(run: run, connection: connection)
-            queue.asyncAfter(deadline: .now() + 0.2) {
-                connection.cancel()
-            }
             self.run = nil
             log.write("cast: stopped")
+
+            var finished = false
+            let finish = { [weak self] in
+                guard !finished else { return }
+                finished = true
+                self?.queue.asyncAfter(deadline: .now() + 0.2) {
+                    connection.cancel()
+                    completion()
+                }
+            }
+            sendStopMessages(run: run, connection: connection) { [weak self] in
+                self?.queue.asyncAfter(deadline: .now() + 0.4) {
+                    self?.sendCloseMessages(run: run, connection: connection, completion: finish)
+                }
+            }
+            queue.asyncAfter(deadline: .now() + 1.2, execute: finish)
             return
         }
 
         run.stopRequested = true
         cleanup(run)
         self.run = nil
+        completion()
     }
 
     private func cleanup(_ run: CastRun) {
@@ -156,7 +178,12 @@ final class CastStreamer: StreamOutput {
             run.connectionReady = true
             run.lastMessageAt = Date()
             sendConnect(run: run, destination: "receiver-0")
-            sendVolume(run: run)
+            if run.adoptReceiverVolume {
+                sendGetStatus(run: run)
+            } else {
+                run.volumeSyncDeadline = Date().addingTimeInterval(1.0)
+                sendVolume(run: run)
+            }
             sendLaunch(run: run)
             startHeartbeat(run: run)
             receive(run: run)
@@ -252,6 +279,24 @@ final class CastStreamer: StreamOutput {
         }
     }
 
+    private func handleReceiverVolume(_ volume: Int, run: CastRun) {
+        let update = receiverVolumeUpdate(
+            incoming: volume,
+            current: run.volume,
+            reported: run.reportedVolume,
+            ready: run.receiverVolumeReady,
+            adopt: run.adoptReceiverVolume,
+            syncDeadline: run.volumeSyncDeadline,
+            now: Date()
+        )
+        run.receiverVolumeReady = update.ready
+        run.reportedVolume = update.reported
+        run.volume = update.volume
+        if update.emit {
+            emitProgress(.volumeChanged(update.volume), run: run)
+        }
+    }
+
     private func handleLaunchStatus(_ payload: [String: Any], run: CastRun) {
         guard let status = payload["status"] as? String else { return }
         log.write("cast: launch status \(status)")
@@ -271,6 +316,9 @@ final class CastStreamer: StreamOutput {
 
     private func handleReceiverStatus(_ payload: [String: Any], run: CastRun) {
         guard let status = payload["status"] as? [String: Any] else { return }
+        if let volume = CastReceiverVolume.level(from: status) {
+            handleReceiverVolume(volume, run: run)
+        }
         let apps = status["applications"] as? [[String: Any]] ?? []
 
         if run.connectedReported {
@@ -464,11 +512,27 @@ final class CastStreamer: StreamOutput {
         )
     }
 
+    private func sendGetStatus(run: CastRun) {
+        let payload = CastJSON.encode([
+            "type": "GET_STATUS",
+            "requestId": nextRequestId(run),
+        ])
+        send(
+            CastMessage(
+                sourceId: "sender-0",
+                destinationId: "receiver-0",
+                namespace: CastNamespace.receiver,
+                payloadUtf8: payload
+            ),
+            run: run
+        )
+    }
+
     private func sendVolume(run: CastRun) {
         let payload = CastJSON.encode([
             "type": "SET_VOLUME",
             "requestId": nextRequestId(run),
-            "volume": ["level": Double(run.volume) / 100.0],
+            "volume": ["level": Double(run.volume) / 100.0, "muted": false],
         ])
         send(
             CastMessage(
@@ -508,7 +572,9 @@ final class CastStreamer: StreamOutput {
         log.write("cast: media load \(url)")
     }
 
-    private func sendStopMessages(run: CastRun, connection: NWConnection) {
+    private func sendStopMessages(run: CastRun, connection: NWConnection, completion: @escaping () -> Void) {
+        var messages: [Data] = []
+
         if let transportId = run.transportId, let mediaSessionId = run.mediaSessionId {
             let payload = CastJSON.encode([
                 "type": "STOP",
@@ -521,7 +587,7 @@ final class CastStreamer: StreamOutput {
                 namespace: CastNamespace.media,
                 payloadUtf8: payload
             )
-            connection.send(content: CastFraming.encode(message), completion: .contentProcessed { _ in })
+            messages.append(CastFraming.encode(message))
         }
 
         if let sessionId = run.sessionId {
@@ -536,7 +602,48 @@ final class CastStreamer: StreamOutput {
                 namespace: CastNamespace.receiver,
                 payloadUtf8: payload
             )
-            connection.send(content: CastFraming.encode(message), completion: .contentProcessed { _ in })
+            messages.append(CastFraming.encode(message))
+        }
+
+        sendMessages(messages, connection: connection, completion: completion)
+    }
+
+    private func sendCloseMessages(run: CastRun, connection: NWConnection, completion: @escaping () -> Void) {
+        let closePayload = CastJSON.encode(["type": "CLOSE"])
+        var messages: [Data] = []
+        if let transportId = run.transportId {
+            let message = CastMessage(
+                sourceId: "sender-0",
+                destinationId: transportId,
+                namespace: CastNamespace.connection,
+                payloadUtf8: closePayload
+            )
+            messages.append(CastFraming.encode(message))
+        }
+        let receiverClose = CastMessage(
+            sourceId: "sender-0",
+            destinationId: "receiver-0",
+            namespace: CastNamespace.connection,
+            payloadUtf8: closePayload
+        )
+        messages.append(CastFraming.encode(receiverClose))
+        sendMessages(messages, connection: connection, completion: completion)
+    }
+
+    private func sendMessages(_ messages: [Data], connection: NWConnection, completion: @escaping () -> Void) {
+        guard !messages.isEmpty else {
+            completion()
+            return
+        }
+
+        var remaining = messages.count
+        for data in messages {
+            connection.send(content: data, completion: .contentProcessed { _ in
+                remaining -= 1
+                if remaining == 0 {
+                    completion()
+                }
+            })
         }
     }
 
@@ -641,6 +748,10 @@ private final class CastRun {
     let localIP: String
     let speakerName: String
     var volume: Int
+    var reportedVolume: Int?
+    let adoptReceiverVolume: Bool
+    var receiverVolumeReady = false
+    var volumeSyncDeadline: Date?
     var server: WAVStreamServer?
     var connection: NWConnection?
     var parser = CastFrameParser()
@@ -661,10 +772,11 @@ private final class CastRun {
     var stopRequested = false
     var terminalEmitted = false
 
-    init(ip: String, localIP: String, speakerName: String, volume: Int) {
+    init(ip: String, localIP: String, speakerName: String, volume: Int, adoptReceiverVolume: Bool) {
         self.ip = ip
         self.localIP = localIP
         self.speakerName = speakerName
         self.volume = volume
+        self.adoptReceiverVolume = adoptReceiverVolume
     }
 }

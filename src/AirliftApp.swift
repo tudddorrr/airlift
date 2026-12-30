@@ -337,7 +337,7 @@ final class StatusBarController: NSObject {
             label = "Airlift, lifting"
         case .connectionLost:
             label = "Airlift, connection lost"
-        case .permissionDenied:
+        case .permissionDenied, .audioPermissionDenied:
             label = "Airlift, permissions missing"
         case .failed:
             label = "Airlift, failed to stream audio"
@@ -375,7 +375,7 @@ final class StatusBarController: NSObject {
             return MenuBarIcon.liftingStaticImage()
         case .idle:
             return menuBarImage(named: "menubar-idle")
-        case .connectionLost, .permissionDenied, .failed:
+        case .connectionLost, .permissionDenied, .audioPermissionDenied, .failed:
             return menuBarImage(named: "menubar-lost")
         }
     }

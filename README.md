@@ -2,7 +2,7 @@
 
 https://github.com/user-attachments/assets/3d25cea5-d6d4-4180-9a55-44fc970efc31
 
-Airlift redirects audio input to AirPlay 2 and Cast speakers.
+Airlift redirects audio input, output devices and system audio to AirPlay 2 and Cast speakers.
 
 ## Install
 
@@ -41,7 +41,7 @@ To record a device capture to a 16-bit PCM WAV instead of streaming it:
 Airlift.app/Contents/MacOS/Airlift --record out.wav --source "Device Name" --seconds 5
 ```
 
-`--help` lists the options. Your terminal will request Microphone access.
+`--help` lists the options. A device source needs Microphone access; a tap source needs System Audio Recording access.
 
 ## License
 

@@ -398,7 +398,7 @@ struct PopoverView: View {
                 primaryButton(title: "Reconnect", enabled: model.canStart) {
                     model.reconnect()
                 }
-            case .permissionDenied:
+            case .permissionDenied, .audioPermissionDenied:
                 EmptyView()
             case .failed(let message):
                 warningStrip(title: "Failed to stream audio", caption: message)
@@ -440,6 +440,13 @@ struct PopoverView: View {
                     description: "Microphone access lets Airlift capture audio",
                     buttonTitle: "Open Microphone Settings",
                     action: { model.openSystemSettings() }
+                )
+            }
+            if model.audioRecordingPermissionMissing {
+                permissionRow(
+                    description: "System audio access lets Airlift capture audio",
+                    buttonTitle: "Open System Audio Recording Settings",
+                    action: { model.openAudioRecordingSettings() }
                 )
             }
             if model.localNetworkBlocked {

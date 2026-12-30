@@ -9,6 +9,7 @@ enum LiftingState: Equatable {
     case lifting
     case connectionLost
     case permissionDenied
+    case audioPermissionDenied
     case failed(String)
 }
 
@@ -48,20 +49,23 @@ final class AppModel: ObservableObject {
 
     private static let waveformPointCount = 128
     private static let maxConnectRetries = 5
+    private static let maxAirPlayReconnectRetries = 120
 
     private let log = SessionLog.shared
-    private let capture = DeviceCapture()
+    private let deviceCapture = DeviceCapture()
+    private let tapCapture = TapCapture()
     private let outputMute = OutputMute()
     private let loginItem = StartAtLogin()
     private let browser = SpeakerBrowser()
     private let airPlay = Streamer()
     private let cast = CastStreamer()
+    private let outputVolume = OutputVolume()
+    private var syncedOutputUID: String?
     private var activeOutput: StreamOutput?
     private var activeResolver: SpeakerResolver?
     private var allSources: [SourceItem] = []
     private var waitingForInput = false
     private var activeSpeaker: SpeakerDevice?
-    private var retainedSpeaker: SpeakerDevice?
     private var discoveredSpeakers: [SpeakerDevice] = []
     private var captureFormat: AudioStreamBasicDescription?
     private var activeSourceName: String?
@@ -95,8 +99,12 @@ final class AppModel: ObservableObject {
         state == .permissionDenied
     }
 
+    var audioRecordingPermissionMissing: Bool {
+        state == .audioPermissionDenied
+    }
+
     var permissionsMissing: Bool {
-        microphonePermissionMissing || (!isLifting && localNetworkBlocked)
+        microphonePermissionMissing || audioRecordingPermissionMissing || (!isLifting && localNetworkBlocked)
     }
 
     var selectedSource: SourceItem? {
@@ -177,6 +185,9 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.handleOutputEvent(event, from: self.cast)
         }
+        outputVolume.onChange = { [weak self] volume in
+            self?.applyOutputVolumeChange(volume)
+        }
     }
 
     func start() {
@@ -213,13 +224,13 @@ final class AppModel: ObservableObject {
         connectRetryTask = nil
         activeResolver?.cancel()
         activeResolver = nil
-        capture.stop()
-        capture.onBuffer = nil
+        stopCapture()
         pendingSource = nil
         stopWaveformTimer()
         resetWaveform()
         airPlay.kill()
         cast.kill()
+        outputVolume.detach()
         activeOutput = nil
         outputMute.restore()
     }
@@ -237,8 +248,13 @@ final class AppModel: ObservableObject {
         if case .failed = state {
             state = .idle
         }
-        guard isLifting, let source = selectedSource else { return }
-        if source.inputChannels == 0 || state == .connecting, let speaker = selectedSpeaker {
+        updateOutputVolumeSync()
+        guard isLifting else {
+            refreshPermissionState()
+            return
+        }
+        guard let source = selectedSource else { return }
+        if source.needsInputChannels || state == .connecting, let speaker = selectedSpeaker {
             startStreaming(source: source, speaker: speaker)
         } else {
             rebuildCapture()
@@ -250,10 +266,6 @@ final class AppModel: ObservableObject {
             return
         }
         selectedSpeakerID = id
-        if let retained = retainedSpeaker, retained.id != id {
-            retainedSpeaker = nil
-            refreshSpeakers()
-        }
         if case .failed = state {
             state = .idle
         }
@@ -344,6 +356,9 @@ final class AppModel: ObservableObject {
         speakerVolume = clamped
         UserDefaults.standard.set(clamped, forKey: "speakerVolume")
         activeOutput?.setVolume(clamped)
+        if tappedOutputUID() != nil {
+            outputVolume.write(clamped)
+        }
     }
 
     func beginLifting() {
@@ -371,6 +386,10 @@ final class AppModel: ObservableObject {
 
     func openSystemSettings() {
         openPrivacySettings("Privacy_Microphone")
+    }
+
+    func openAudioRecordingSettings() {
+        openPrivacySettings("Privacy_AudioCapture")
     }
 
     private func openPrivacySettings(_ pane: String) {
@@ -404,6 +423,25 @@ final class AppModel: ObservableObject {
            !discoveredSpeakers.contains(where: { $0.id == selected }) {
             browser.start()
         }
+        if selectedSource?.isTap == true {
+            if !isLifting {
+                if case .permissionDenied = state {
+                    state = .idle
+                }
+                switch AudioCapturePermission.status {
+                case .authorized, .unknown:
+                    if case .audioPermissionDenied = state {
+                        state = .idle
+                    }
+                case .denied:
+                    state = .audioPermissionDenied
+                }
+            }
+            return
+        }
+        if !isLifting, case .audioPermissionDenied = state {
+            state = .idle
+        }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             if case .permissionDenied = state {
@@ -427,27 +465,36 @@ final class AppModel: ObservableObject {
         openPrivacySettings("privacy-localnetwork")
     }
 
-    private func beginLiftSession(source: SourceItem, speaker: SpeakerDevice) -> Int {
+    private func beginLiftSession(source: SourceItem, speaker: SpeakerDevice, open: @escaping (Int) -> Void) {
         startID += 1
+        let currentID = startID
         activeResolver?.cancel()
         activeResolver = nil
-        activeOutput?.stop()
-        activeOutput = nil
         stopActiveAudio()
-
         if muteSource {
             outputMute.mute()
         }
-        activeSpeaker = speaker
-        retainedSpeaker = nil
-        activeSourceName = source.name
-        activeOutput = output(for: speaker)
         state = .connecting
-        return startID
+        let previousOutput = activeOutput
+        activeOutput = nil
+        let openSession = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.startID == currentID else { return }
+                self.activeSpeaker = speaker
+                self.activeSourceName = source.name
+                self.activeOutput = self.output(for: speaker)
+                open(currentID)
+            }
+        }
+        if let previousOutput {
+            previousOutput.stop(openSession)
+        } else {
+            openSession()
+        }
     }
 
     private func waitForInput(source: SourceItem, speaker: SpeakerDevice) {
-        _ = beginLiftSession(source: source, speaker: speaker)
+        beginLiftSession(source: source, speaker: speaker) { _ in }
         waitingForInput = true
     }
 
@@ -456,11 +503,16 @@ final class AppModel: ObservableObject {
         connectRetryTask = nil
         connectRetryCount = 0
 
-        if source.inputChannels == 0 {
+        if source.needsInputChannels {
             waitForInput(source: source, speaker: speaker)
             return
         }
         waitingForInput = false
+
+        if source.isTap {
+            startTapStreaming(source: source, speaker: speaker)
+            return
+        }
 
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
@@ -479,11 +531,39 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func startTapStreaming(source: SourceItem, speaker: SpeakerDevice) {
+        switch AudioCapturePermission.status {
+        case .authorized:
+            beginStreaming(source: source, speaker: speaker)
+        case .unknown:
+            AudioCapturePermission.requestAccess { [weak self] granted in
+                guard let self else { return }
+                if granted {
+                    self.beginStreaming(source: source, speaker: speaker)
+                } else {
+                    self.handle(.audioPermissionDenied)
+                }
+            }
+        case .denied:
+            log.write("startStreaming system audio recording denied")
+            handle(.audioPermissionDenied)
+        }
+    }
+
     private func beginStreaming(source: SourceItem, speaker: SpeakerDevice) {
         connectRetryTask?.cancel()
         connectRetryTask = nil
         engineAwaitingLocalNetwork = true
-        let currentID = beginLiftSession(source: source, speaker: speaker)
+        beginLiftSession(source: source, speaker: speaker) { [weak self] currentID in
+            self?.resolveAndLaunch(source: source, speaker: speaker, startID: currentID)
+        }
+    }
+
+    private func resolveAndLaunch(source: SourceItem, speaker: SpeakerDevice, startID currentID: Int) {
+        if let ip = speaker.resolvedIP {
+            launchEngine(source: source, speaker: speaker, ip: ip, startID: currentID)
+            return
+        }
         let resolver = SpeakerResolver()
         activeResolver = resolver
         resolver.resolve(name: speaker.serviceName, kind: speaker.kind) { [weak self] address in
@@ -508,7 +588,8 @@ final class AppModel: ObservableObject {
                 txt: speaker.txtArgument,
                 speakerName: speaker.name,
                 volume: speakerVolume,
-                native: speaker.needsNativeAirPlay2
+                native: speaker.needsNativeAirPlay2,
+                adoptReceiverVolume: tappedOutputUID() == nil
             )
             pendingSource = source
         } catch {
@@ -520,8 +601,6 @@ final class AppModel: ObservableObject {
     private func rebuildCapture() {
         guard isLifting, let source = selectedSource else { return }
         do {
-            capture.stop()
-            capture.onBuffer = nil
             try attachCapture(source: source)
         } catch {
             failActive(error, stopEngine: true)
@@ -529,7 +608,9 @@ final class AppModel: ObservableObject {
     }
 
     private func attachCapture(source: SourceItem) throws {
-        let format = try capture.prepare(source: source)
+        stopCapture()
+        let active = capture(for: source)
+        let format = try active.prepare(source: source)
         let converter = try PCMConverter(
             format: format,
             fadeInFrames: Int(PCMConverter.outputRate * 0.05)
@@ -538,7 +619,7 @@ final class AppModel: ObservableObject {
         activeSourceName = source.name
         let sampleRate = format.mSampleRate
         let channels = Int(format.mChannelsPerFrame)
-        capture.onBuffer = { [weak self] data in
+        active.onBuffer = { [weak self] data in
             guard let self else { return }
             if let pcm = converter.convert(data), !pcm.isEmpty {
                 self.activeOutput?.writePCM(pcm)
@@ -547,7 +628,7 @@ final class AppModel: ObservableObject {
         }
         resetWaveform()
         let currentID = startID
-        capture.start { [weak self] error in
+        active.start { [weak self] error in
             guard let self, self.startID == currentID, self.isLifting else { return }
             if let error {
                 self.failActive(error, stopEngine: true)
@@ -555,6 +636,17 @@ final class AppModel: ObservableObject {
                 self.startWaveformTimer()
             }
         }
+    }
+
+    private func capture(for source: SourceItem) -> AudioCapture {
+        source.isTap ? tapCapture : deviceCapture
+    }
+
+    private func stopCapture() {
+        deviceCapture.stop()
+        deviceCapture.onBuffer = nil
+        tapCapture.stop()
+        tapCapture.onBuffer = nil
     }
 
     private func handleOutputEvent(_ event: StreamerEvent, from output: StreamOutput) {
@@ -579,6 +671,14 @@ final class AppModel: ObservableObject {
             if isLifting {
                 state = .lifting
             }
+        case .volumeChanged(let volume):
+            let clamped = min(100, max(0, volume))
+            guard speakerVolume != clamped else { return }
+            speakerVolume = clamped
+            UserDefaults.standard.set(clamped, forKey: "speakerVolume")
+            if tappedOutputUID() != nil {
+                outputVolume.write(clamped)
+            }
         case .receiverClosed:
             engineAwaitingLocalNetwork = false
             if isLifting {
@@ -587,15 +687,16 @@ final class AppModel: ObservableObject {
         case .failed(let message):
             engineAwaitingLocalNetwork = false
             if isLifting {
+                let retryLimit = Streamer.isAirPlayReconnect(message)
+                    ? Self.maxAirPlayReconnectRetries
+                    : Self.maxConnectRetries
                 if state == .connecting,
-                   Streamer.isNetworkGuidance(message),
-                   connectRetryCount < Self.maxConnectRetries,
+                   Streamer.isNetworkGuidance(message) || Streamer.isAirPlayReconnect(message),
+                   connectRetryCount < retryLimit,
                    let source = selectedSource,
                    let speaker = activeSpeaker {
                     connectRetryCount += 1
-                    activeOutput?.stop()
                     stopActiveAudio()
-                    outputMute.restore()
                     scheduleConnectRetry(source: source, speaker: speaker)
                     return
                 }
@@ -624,19 +725,21 @@ final class AppModel: ObservableObject {
         activeResolver?.cancel()
         activeResolver = nil
         if stopEngine {
-            activeOutput?.stop()
+            activeOutput?.stop({})
         }
         stopActiveAudio()
         outputMute.restore()
         waitingForInput = false
         state = newState
-        let previousSpeaker = activeSpeaker
         activeSpeaker = nil
-        if let previousSpeaker, !discoveredSpeakers.contains(where: { $0.id == previousSpeaker.id }) {
-            retainedSpeaker = previousSpeaker
-            browser.start()
-        }
         refreshSpeakers()
+        if !isLifting {
+            let all = allSpeakerList()
+            let selectable = selectableSpeakers(all)
+            if let selected = selectedSpeakerID, !selectable.contains(where: { $0.id == selected }) {
+                selectedSpeakerID = selectable.first?.id
+            }
+        }
     }
 
     private func failActive(_ error: Error, stopEngine: Bool) {
@@ -648,14 +751,16 @@ final class AppModel: ObservableObject {
             if case .permissionDenied = captureError {
                 return .permissionDenied
             }
+            if case .audioPermissionDenied = captureError {
+                return .audioPermissionDenied
+            }
             return .failed(captureError.message)
         }
         return .failed(error.localizedDescription)
     }
 
     private func stopActiveAudio() {
-        capture.stop()
-        capture.onBuffer = nil
+        stopCapture()
         captureFormat = nil
         activeSourceName = nil
         pendingSource = nil
@@ -685,7 +790,7 @@ final class AppModel: ObservableObject {
     }
 
     private func allSpeakerList() -> [SpeakerDevice] {
-        speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting, retained: retainedSpeaker)
+        speakerList(discovered: discoveredSpeakers, active: activeSpeaker, isLifting: isLifting)
     }
 
     private func visibleSpeakers(_ all: [SpeakerDevice]) -> [SpeakerDevice] {
@@ -715,12 +820,13 @@ final class AppModel: ObservableObject {
                     if source.inputChannels > 0, let speaker = activeSpeaker {
                         startStreaming(source: source, speaker: speaker)
                     }
-                } else if source.inputChannels == 0 {
+                } else if source.needsInputChannels {
                     finishActive(.failed("\(source.name) has no audio input"), stopEngine: true)
                 } else {
                     ensureFormatUnchanged(source)
                 }
             }
+            updateOutputVolumeSync()
             return
         }
 
@@ -730,11 +836,46 @@ final class AppModel: ObservableObject {
         }
 
         selectedSourceID = selectable.first?.id
+        updateOutputVolumeSync()
+    }
+
+    private func tappedOutputUID() -> String? {
+        guard let source = selectedSource else { return nil }
+        return AudioSourceCatalog.tappedOutputUID(
+            for: source,
+            defaultOutputUID: AudioSourceCatalog.defaultOutputUID()
+        )
+    }
+
+    private func updateOutputVolumeSync() {
+        guard let uid = tappedOutputUID() else {
+            if syncedOutputUID != nil {
+                syncedOutputUID = nil
+                outputVolume.detach()
+            }
+            return
+        }
+        guard syncedOutputUID != uid else { return }
+        syncedOutputUID = uid
+        if let value = outputVolume.attach(deviceUID: uid), speakerVolume != value {
+            speakerVolume = value
+            UserDefaults.standard.set(value, forKey: "speakerVolume")
+            activeOutput?.setVolume(value)
+        }
+    }
+
+    private func applyOutputVolumeChange(_ volume: Int) {
+        guard tappedOutputUID() != nil else { return }
+        let clamped = min(100, max(0, volume))
+        guard speakerVolume != clamped else { return }
+        speakerVolume = clamped
+        UserDefaults.standard.set(clamped, forKey: "speakerVolume")
+        activeOutput?.setVolume(clamped)
     }
 
     private func ensureFormatUnchanged(_ source: SourceItem) {
         guard let active = captureFormat else { return }
-        guard let current = DeviceCapture.inputFormat(for: source.deviceID) else {
+        guard let current = capture(for: source).currentFormat(for: source) else {
             rebuildCapture()
             return
         }
@@ -747,20 +888,6 @@ final class AppModel: ObservableObject {
     }
 
     private func applySpeakers(_ devices: [SpeakerDevice], settled: Bool) {
-        let selected = selectedSpeaker
-        let nextRetained = retentionAfterDiscovery(
-            selected: selected,
-            currentRetained: retainedSpeaker,
-            discovered: devices
-        )
-        if let nextRetained {
-            if nextRetained.id != retainedSpeaker?.id {
-                retainedSpeaker = nextRetained
-                DispatchQueue.main.async { [weak self] in self?.browser.start() }
-            }
-        } else if retainedSpeaker != nil {
-            retainedSpeaker = nil
-        }
         discoveredSpeakers = devices
         let all = allSpeakerList()
         speakers = visibleSpeakers(all)
