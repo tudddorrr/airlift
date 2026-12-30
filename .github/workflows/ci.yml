@@ -7,6 +7,8 @@ on:
 
 jobs:
   check:
+    # The arm64 hosted pool is starved, so xcode-27 jobs queue 15 minutes and cancel.
+    # macos-26-intel acquires right away and the build cross-compiles both slices.
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
