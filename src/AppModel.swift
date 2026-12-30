@@ -124,7 +124,6 @@ final class AppModel: ObservableObject {
     }
 
     func selectSpeakerKind(_ kind: SpeakerKind, in row: SpeakerRow) {
-        log.write("select speaker kind=\(kind.rawValue) name=\(row.primary.name)")
         guard let target = row.speakers.first(where: { $0.kind == kind }) else { return }
         selectSpeaker(target.id)
     }
@@ -228,9 +227,7 @@ final class AppModel: ObservableObject {
     }
 
     func selectSpeaker(_ id: String) {
-        log.write("selectSpeaker id=\(id) current=\(selectedSpeakerID ?? "nil") hidden=\(hiddenSpeakerIDs.contains(id))")
         guard selectedSpeakerID != id, !hiddenSpeakerIDs.contains(id) else {
-            log.write("selectSpeaker ignored")
             return
         }
         selectedSpeakerID = id
@@ -241,7 +238,6 @@ final class AppModel: ObservableObject {
         if case .failed = state {
             state = .idle
         }
-        log.write("selectSpeaker set id=\(id) isLifting=\(isLifting) speaker=\(selectedSpeaker.map { "\($0.kind.rawValue):\($0.name)" } ?? "nil")")
         if isLifting, let source = selectedSource, let speaker = selectedSpeaker {
             startStreaming(source: source, speaker: speaker)
         }
@@ -332,7 +328,6 @@ final class AppModel: ObservableObject {
     }
 
     func beginLifting() {
-        log.write("beginLifting isLifting=\(isLifting) source=\(selectedSource?.name ?? "nil") speaker=\(selectedSpeaker.map { "\($0.kind.rawValue):\($0.name)" } ?? "nil") state=\(String(describing: state))")
         guard !isLifting else { return }
         startLiftingFromSelection()
     }
@@ -345,10 +340,8 @@ final class AppModel: ObservableObject {
     private func startLiftingFromSelection() {
         refreshSources()
         guard let source = selectedSource, let speaker = selectedSpeaker else {
-            log.write("startLiftingFromSelection missing source=\(selectedSource?.name ?? "nil") speaker=\(selectedSpeaker?.name ?? "nil")")
             return
         }
-        log.write("startLiftingFromSelection source=\(source.name) speaker=\(speaker.kind.rawValue):\(speaker.name)")
         startStreaming(source: source, speaker: speaker)
     }
 
@@ -443,7 +436,6 @@ final class AppModel: ObservableObject {
         connectRetryTask?.cancel()
         connectRetryTask = nil
         connectRetryCount = 0
-        log.write("startStreaming source=\(source.name) channels=\(source.inputChannels) speaker=\(speaker.kind.rawValue):\(speaker.name)")
 
         if source.inputChannels == 0 {
             waitForInput(source: source, speaker: speaker)
@@ -464,7 +456,6 @@ final class AppModel: ObservableObject {
                 }
             }
         default:
-            log.write("startStreaming microphone denied")
             handle(.permissionDenied)
         }
     }
@@ -476,7 +467,6 @@ final class AppModel: ObservableObject {
         let currentID = beginLiftSession(source: source, speaker: speaker)
         let resolver = SpeakerResolver()
         activeResolver = resolver
-        log.write("beginStreaming resolving \(speaker.kind.rawValue):\(speaker.name)")
         resolver.resolve(name: speaker.serviceName, kind: speaker.kind) { [weak self] address in
             guard let self, self.startID == currentID else { return }
             self.activeResolver = nil

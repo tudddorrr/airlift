@@ -125,10 +125,6 @@ struct CastFrameParser {
 
         return messages
     }
-
-    mutating func reset() {
-        buffer.removeAll()
-    }
 }
 
 enum CastJSON {

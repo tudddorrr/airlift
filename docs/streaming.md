@@ -8,7 +8,7 @@ Airlift streams the picked source to the picked AirPlay 2 or Cast speaker. Captu
 - The engine is `music-assistant/airplay-cli`. AirPlay 1 speakers are out of scope.
 - The engine reads raw interleaved PCM on stdin. Airlift sends one fixed stereo 16-bit 44100 Hz format to both protocols. AirPlay 2 expects a fixed rate and stereo, and one fixed format lets the engine keep playing when the source changes.
 - The converter takes the device audio and produces the shared output format: mono duplicates to both channels, wider devices keep the first two channels, and other rates resample. It fades in at capture start and after sustained silence so pauses and resumes do not pop.
-- Cast plays from a local HTTP server that serves an endless WAV stream of the same PCM. The response uses `Content-Type: audio/wav` and a 44-byte WAV header with `0xFFFFFFFF` RIFF and data sizes. It has no `Content-Length`. The server accepts a receiver fetch and a new fetch after a reconnect.
+- Cast plays from a local HTTP server that serves an endless WAV stream of the same PCM. The response uses `Content-Type: audio/wav` and a 44-byte WAV header with `0xFFFFFFFF` RIFF and data sizes. It has no `Content-Length`. The server listens on the local address toward the speaker and drops connections from any other peer. It accepts a receiver fetch and a new fetch after a reconnect.
 
 ## Routing and start
 
@@ -29,7 +29,7 @@ Airlift streams the picked source to the picked AirPlay 2 or Cast speaker. Captu
 - `[STATUS] receiver_closed` means another sender took the speaker. Airlift stops capture, restores mute and shows Connection lost with Reconnect. It never reconnects automatically because that fights the other sender.
 - A Cast receiver `CLOSE`, a receiver app change, an idle media status after playback, or a closed Cast connection maps to Connection lost. Airlift closes the Cast connection and local listener, stops capture, restores mute and shows Reconnect. It never reconnects automatically because that fights the other sender.
 - A `[STATUS] error` line stops capture and shows Failed to stream audio. A network connect failure during the initial connect retries briefly while Local Network permission settles, then shows network guidance. Other errors show the engine detail text. A blocked Local Network browse falls through to the Missing permissions card. Start lifting retries.
-- A Cast connect failure during the initial connect shows network guidance and retries the same way. A Cast launch or media load failure stops capture and shows Failed to stream audio. A Cast device that asks for on-screen approval waits up to 90 seconds. Denial or timeout shows `Approve the cast request on the speaker`.
+- A Cast connect failure during the initial connect shows network guidance and retries the same way. A Cast launch or media load failure stops capture and shows Failed to stream audio. A launch with no reply after 15 seconds counts as a launch failure. A Cast device that asks for on-screen approval waits up to 90 seconds. Denial or timeout shows `Approve the cast request on the speaker`.
 - An engine exit without a status error maps network failure lines to network guidance. Other exits show an unexpected stream end, with the status when nonzero. Changing the source or speaker clears a failed strip until Start lifting runs again.
 
 ## Volume
