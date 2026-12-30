@@ -26,3 +26,4 @@ A native macOS menu bar app that captures one Audio MIDI Setup input device, dis
 - The CLI uses the terminal host's Microphone permission. Test app permissions with `open Airlift.app` so macOS attributes prompts to the app bundle.
 - For audio bugs, isolate capture with `--record`, then read `session.log` for engine behavior.
 - Streaming checks need a speaker on the same network. Use a silent PCM harness when you need to test connect and stop without output.
+- I run the live streaming and real-device tests myself. Ask me to test instead of streaming to my speakers.
