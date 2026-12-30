@@ -44,10 +44,9 @@ Airlift captures an Audio MIDI Setup input device, an output device or system au
 
 - About Airlift closes the popover and opens the dialog with the version, author and source link. Closing the dialog brings the popover back.
 
-## Mute, login and CLI
+## Login and CLI
 
-- The settings menu lists Mute default output, Show hidden devices, Start at login, About Airlift and Quit.
-- Mute default output starts on and persists across launches. It mutes the Mac's default output while lifting and restores the prior mute state on stop, toggle off, failure, takeover or quit. ⇧⌘M toggles it while the popover is open.
+- The settings menu lists Show hidden devices, Start at login, About Airlift and Quit.
 - Start at login starts off. Clicking a switch label flips its switch. A failed change returns the switch to the saved state and shows an alert.
 - Show hidden devices toggles with ⇧⌘H while the popover is open. ⌘Q quits.
 - A setting shortcut shows a header label in place of the menu dots. The label names the change and the shortcut, clears on its own or when the settings menu opens, and fades and slides in and out from the trailing edge. Clicking the label opens the settings menu. While the menu is open, the shortcut changes the switch without the label. A new shortcut replaces the label text in place without animation and resets the hold. With Reduce Motion on, the label stays in place and fades.

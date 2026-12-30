@@ -37,7 +37,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var popoverVisible = false
     @Published private(set) var speakersSettled = false
     @Published private(set) var localNetworkBlocked = false
-    @Published private(set) var muteSource = true
+
     @Published private(set) var startAtLogin = false
     @Published private(set) var speakerVolume: Int = 60
     @Published private(set) var state: LiftingState = .idle
@@ -54,7 +54,6 @@ final class AppModel: ObservableObject {
     private let log = SessionLog.shared
     private let deviceCapture = DeviceCapture()
     private let tapCapture = TapCapture()
-    private let outputMute = OutputMute()
     private let loginItem = StartAtLogin()
     private let browser = SpeakerBrowser()
     private let airPlay = Streamer()
@@ -159,9 +158,6 @@ final class AppModel: ObservableObject {
             selectedSpeakerID = saved.id
             pendingSavedSpeaker = saved
         }
-        if let stored = UserDefaults.standard.object(forKey: "muteSource") as? Bool {
-            muteSource = stored
-        }
         if let stored = UserDefaults.standard.object(forKey: "showHiddenDevices") as? Bool {
             showHiddenDevices = stored
         }
@@ -232,7 +228,6 @@ final class AppModel: ObservableObject {
         cast.kill()
         outputVolume.detach()
         activeOutput = nil
-        outputMute.restore()
     }
 
     private func handleActivation() {
@@ -322,19 +317,6 @@ final class AppModel: ObservableObject {
     func setPopoverVisible(_ visible: Bool) {
         guard popoverVisible != visible else { return }
         popoverVisible = visible
-    }
-
-    func setMute(_ on: Bool) {
-        guard muteSource != on else { return }
-        muteSource = on
-        UserDefaults.standard.set(on, forKey: "muteSource")
-        if isLifting {
-            if on {
-                outputMute.mute()
-            } else {
-                outputMute.restore()
-            }
-        }
     }
 
     func setStartAtLogin(_ on: Bool) {
@@ -471,9 +453,6 @@ final class AppModel: ObservableObject {
         activeResolver?.cancel()
         activeResolver = nil
         stopActiveAudio()
-        if muteSource {
-            outputMute.mute()
-        }
         state = .connecting
         let previousOutput = activeOutput
         activeOutput = nil
@@ -728,7 +707,6 @@ final class AppModel: ObservableObject {
             activeOutput?.stop({})
         }
         stopActiveAudio()
-        outputMute.restore()
         waitingForInput = false
         state = newState
         activeSpeaker = nil
