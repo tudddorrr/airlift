@@ -67,6 +67,7 @@ final class AppModel: ObservableObject {
     private var activeSpeaker: SpeakerDevice?
     private var discoveredSpeakers: [SpeakerDevice] = []
     private var captureFormat: AudioStreamBasicDescription?
+    private var captureSourceID: String?
     private var activeSourceName: String?
     private var pendingSource: SourceItem?
     private var pendingSavedSpeaker: SavedSpeaker?
@@ -452,7 +453,10 @@ final class AppModel: ObservableObject {
         let currentID = startID
         activeResolver?.cancel()
         activeResolver = nil
-        stopActiveAudio()
+        // A speaker switch keeps the capture and its tap mute alive; only a source change rebuilds it.
+        if !(isLifting && captureSourceID == source.id) {
+            stopActiveAudio()
+        }
         state = .connecting
         let previousOutput = activeOutput
         activeOutput = nil
@@ -580,13 +584,16 @@ final class AppModel: ObservableObject {
     private func rebuildCapture() {
         guard isLifting, let source = selectedSource else { return }
         do {
-            try attachCapture(source: source)
+            try attachCapture(source: source, force: true)
         } catch {
             failActive(error, stopEngine: true)
         }
     }
 
-    private func attachCapture(source: SourceItem) throws {
+    private func attachCapture(source: SourceItem, force: Bool = false) throws {
+        if !force, captureSourceID == source.id, captureFormat != nil {
+            return
+        }
         stopCapture()
         let active = capture(for: source)
         let format = try active.prepare(source: source)
@@ -595,6 +602,7 @@ final class AppModel: ObservableObject {
             fadeInFrames: Int(PCMConverter.outputRate * 0.05)
         )
         captureFormat = format
+        captureSourceID = source.id
         activeSourceName = source.name
         let sampleRate = format.mSampleRate
         let channels = Int(format.mChannelsPerFrame)
@@ -675,7 +683,6 @@ final class AppModel: ObservableObject {
                    let source = selectedSource,
                    let speaker = activeSpeaker {
                     connectRetryCount += 1
-                    stopActiveAudio()
                     scheduleConnectRetry(source: source, speaker: speaker)
                     return
                 }
@@ -740,6 +747,7 @@ final class AppModel: ObservableObject {
     private func stopActiveAudio() {
         stopCapture()
         captureFormat = nil
+        captureSourceID = nil
         activeSourceName = nil
         pendingSource = nil
         stopWaveformTimer()
