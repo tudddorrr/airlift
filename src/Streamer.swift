@@ -4,7 +4,7 @@ import Darwin
 final class Streamer: StreamOutput {
     var onEvent: ((StreamerEvent) -> Void)?
 
-    private let log = SessionLog()
+    private let log = SessionLog.shared
     private let lock = NSLock()
     private var activeStdin: StdinWriter?
     private var currentRun: EngineRun?

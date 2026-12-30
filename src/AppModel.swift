@@ -38,7 +38,7 @@ final class AppModel: ObservableObject {
     private static let waveformPointCount = 128
     private static let maxConnectRetries = 5
 
-    private let log = SessionLog()
+    private let log = SessionLog.shared
     private let capture = DeviceCapture()
     private let outputMute = OutputMute()
     private let loginItem = StartAtLogin()

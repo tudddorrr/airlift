@@ -40,6 +40,9 @@ swiftc -O -swift-version 5 src/Support.swift src/CastProtocol.swift src/WAVStrea
 swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/toggle-check.swift -o /tmp/airlift-toggle-check
 /tmp/airlift-toggle-check
 
+swiftc -O -swift-version 5 src/Support.swift tests/TestSupport.swift tests/rotation-check.swift -o /tmp/airlift-rotation-check
+/tmp/airlift-rotation-check
+
 
 swiftc -O -swift-version 5 src/Support.swift src/PlaneShape.swift src/MenuBarIcon.swift tests/TestSupport.swift tests/menubar-check.swift -o /tmp/airlift-menubar-check -framework AppKit -framework SwiftUI
 /tmp/airlift-menubar-check
