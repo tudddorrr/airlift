@@ -29,7 +29,7 @@ build_check() {
   while [ "$(jobs -rp | wc -l)" -ge "$MAX_JOBS" ]; do
     sleep 0.1
   done
-  swiftc -O -swift-version 5 "$@" -o "$TMP/$name" >"$TMP/$name.log" 2>&1 &
+  swiftc -Onone -swift-version 5 "$@" -o "$TMP/$name" >"$TMP/$name.log" 2>&1 &
   PIDS+=($!)
   NAMES+=("$name")
 }
