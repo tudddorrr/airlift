@@ -5,10 +5,10 @@ final class SpeakerResolver: NSObject, NetServiceDelegate {
     private var service: NetService?
     private var completion: ((String?) -> Void)?
 
-    func resolve(name: String, completion: @escaping (String?) -> Void) {
+    func resolve(name: String, kind: SpeakerKind = .airPlay, completion: @escaping (String?) -> Void) {
         self.completion = completion
 
-        let service = NetService(domain: "local.", type: "_airplay._tcp.", name: name)
+        let service = NetService(domain: "local.", type: kind.serviceType, name: name)
         self.service = service
         service.delegate = self
         service.resolve(withTimeout: 5.0)

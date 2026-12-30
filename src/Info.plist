@@ -23,12 +23,13 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Airlift captures audio from your microphone or audio devices so it can record it or send it to an AirPlay speaker.</string>
+  <string>Airlift captures audio from your microphone or audio devices so it can record it or send it to a speaker.</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Airlift finds AirPlay speakers on your local network.</string>
+  <string>Airlift finds AirPlay and Cast speakers on your local network.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_airplay._tcp</string>
+    <string>_googlecast._tcp</string>
   </array>
 </dict>
 </plist>

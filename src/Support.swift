@@ -71,3 +71,41 @@ struct ToggleGate {
         return true
     }
 }
+
+final class SessionLog {
+    private let queue = DispatchQueue(label: "site.tscu.airlift.session-log")
+    private let url: URL
+    private let formatter: DateFormatter
+    private var handle: FileHandle?
+
+    init() {
+        let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Airlift")
+        url = directory.appendingPathComponent("session.log")
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        self.formatter = formatter
+    }
+
+    func write(_ text: String) {
+        queue.async { [weak self] in
+            self?.append(text)
+        }
+    }
+
+    private func append(_ text: String) {
+        if handle == nil {
+            let directory = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                FileManager.default.createFile(atPath: url.path, contents: nil)
+            }
+            handle = try? FileHandle(forWritingTo: url)
+            _ = try? handle?.seekToEnd()
+        }
+        let line = "[\(formatter.string(from: Date()))] \(text)\n"
+        if let data = line.data(using: .utf8) {
+            try? handle?.write(contentsOf: data)
+        }
+    }
+}
