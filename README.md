@@ -41,7 +41,7 @@ To record a device capture to a 16-bit PCM WAV instead of streaming it:
 Airlift.app/Contents/MacOS/Airlift --record out.wav --source "Device Name" --seconds 5
 ```
 
-`--help` lists the options. A device source needs Microphone access; a tap source needs System Audio Recording access.
+`--help` lists the options. It needs Microphone access to send an audio device to a speaker and System Audio Recording access to send System audio.
 
 ## License
 

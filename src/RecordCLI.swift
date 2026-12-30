@@ -12,7 +12,7 @@ private struct CLIOptions {
 private let usage = """
 usage: Airlift --record <out.wav> [--source <device name>] [--seconds <n>] [--mute]
   --record   write captured audio to a 16-bit PCM WAV at the capture rate
-  --source   audio device or System audio to capture (default first input device)
+  --source   audio device to capture (default first input device)
   --seconds  capture duration in seconds (default 10)
   --mute     mute the default output while capturing
   --help     show this message
