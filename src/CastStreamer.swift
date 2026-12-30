@@ -25,7 +25,7 @@ final class CastStreamer: StreamOutput {
             let run = CastRun(ip: ip, localIP: localIP, speakerName: speakerName, volume: volume)
             self.run = run
 
-            let server = WAVStreamServer()
+            let server = WAVStreamServer(localIP: localIP, allowedClient: ip)
             run.server = server
             server.onReady = { [weak self, weak run] port in
                 guard let self, let run else { return }
@@ -88,27 +88,24 @@ final class CastStreamer: StreamOutput {
     private func teardownCurrent(immediate: Bool) {
         guard let run = self.run else { return }
 
-        if !run.stopRequested {
+        if !run.stopRequested, !immediate, run.connectionReady, let connection = run.connection {
             run.stopRequested = true
-            if !immediate, run.connectionReady, let connection = run.connection {
-                stopHeartbeat(run)
-                run.server?.stop()
-                run.server = nil
-                run.connection = nil
-                connection.stateUpdateHandler = nil
-                sendStopMessages(run: run, connection: connection)
-                queue.asyncAfter(deadline: .now() + 0.2) {
-                    connection.cancel()
-                }
-                self.run = nil
-                log.write("cast: stopped")
-                return
+            stopHeartbeat(run)
+            run.server?.stop()
+            run.server = nil
+            run.connection = nil
+            connection.stateUpdateHandler = nil
+            sendStopMessages(run: run, connection: connection)
+            queue.asyncAfter(deadline: .now() + 0.2) {
+                connection.cancel()
             }
-            cleanup(run)
-        } else {
-            cleanup(run)
+            self.run = nil
+            log.write("cast: stopped")
+            return
         }
 
+        run.stopRequested = true
+        cleanup(run)
         self.run = nil
     }
 
@@ -166,17 +163,9 @@ final class CastStreamer: StreamOutput {
             log.write("cast: connected to \(run.ip):8009")
         case .waiting(let error), .failed(let error):
             log.write("cast: connection failed: \(error)")
-            if run.connectedReported {
-                receiverClosed(run)
-            } else {
-                fail(run, message: "Check that \(run.speakerName) is on the same network")
-            }
+            connectionDropped(run)
         case .cancelled:
-            if run.connectedReported {
-                receiverClosed(run)
-            } else {
-                fail(run, message: "Check that \(run.speakerName) is on the same network")
-            }
+            connectionDropped(run)
         default:
             break
         }
@@ -198,11 +187,7 @@ final class CastStreamer: StreamOutput {
                 }
 
                 if error != nil || isComplete {
-                    if run.connectedReported {
-                        self.receiverClosed(run)
-                    } else {
-                        self.fail(run, message: "Check that \(run.speakerName) is on the same network")
-                    }
+                    self.connectionDropped(run)
                     return
                 }
 
@@ -221,11 +206,7 @@ final class CastStreamer: StreamOutput {
             if let payload = CastJSON.decode(message.payloadUtf8),
                let type = payload["type"] as? String,
                type == "CLOSE" {
-                if run.connectedReported {
-                    receiverClosed(run)
-                } else {
-                    fail(run, message: "The stream failed")
-                }
+                connectionDropped(run, message: "The stream failed")
             }
         case CastNamespace.receiver:
             handleReceiverMessage(message, run: run)
@@ -317,6 +298,7 @@ final class CastStreamer: StreamOutput {
         run.transportId = transportId
         run.authorizationPending = false
         run.authorizationDeadline = nil
+        run.launchDeadline = nil
         sendConnect(run: run, destination: transportId)
         run.connectedReported = true
         log.write("cast: receiver launched transport=\(transportId)")
@@ -406,13 +388,15 @@ final class CastStreamer: StreamOutput {
                     self.fail(run, message: "Approve the cast request on the speaker")
                     return
                 }
-            } else if Date().timeIntervalSince(run.lastMessageAt) > 20 {
-                if run.connectedReported {
-                    self.receiverClosed(run)
-                } else {
-                    self.fail(run, message: "Check that \(run.speakerName) is on the same network")
+            } else {
+                if !run.connectedReported, let deadline = run.launchDeadline, Date() >= deadline {
+                    self.fail(run, message: "The stream failed")
+                    return
                 }
-                return
+                if Date().timeIntervalSince(run.lastMessageAt) > 20 {
+                    self.connectionDropped(run)
+                    return
+                }
             }
             self.sendHeartbeat(run: run)
         }
@@ -463,6 +447,7 @@ final class CastStreamer: StreamOutput {
     }
 
     private func sendLaunch(run: CastRun) {
+        run.launchDeadline = Date().addingTimeInterval(15)
         let payload = CastJSON.encode([
             "type": "LAUNCH",
             "requestId": nextRequestId(run),
@@ -555,7 +540,7 @@ final class CastStreamer: StreamOutput {
         }
     }
 
-    private func send(_ message: CastMessage, run: CastRun, completion: (() -> Void)? = nil) {
+    private func send(_ message: CastMessage, run: CastRun) {
         guard let connection = run.connection, !run.stopRequested else { return }
 
         let data = CastFraming.encode(message)
@@ -564,14 +549,8 @@ final class CastStreamer: StreamOutput {
             self.queue.async {
                 guard self.run === run, !run.stopRequested else { return }
                 if error != nil {
-                    if run.connectedReported {
-                        self.receiverClosed(run)
-                    } else {
-                        self.fail(run, message: "Check that \(run.speakerName) is on the same network")
-                    }
-                    return
+                    self.connectionDropped(run)
                 }
-                completion?()
             }
         })
     }
@@ -595,6 +574,14 @@ final class CastStreamer: StreamOutput {
         DispatchQueue.main.async { [weak self, weak run] in
             guard let self, let run, self.run === run else { return }
             self.onEvent?(event)
+        }
+    }
+
+    private func connectionDropped(_ run: CastRun, message: String? = nil) {
+        if run.connectedReported {
+            receiverClosed(run)
+        } else {
+            fail(run, message: message ?? "Check that \(run.speakerName) is on the same network")
         }
     }
 
@@ -667,6 +654,7 @@ private final class CastRun {
     var lastMessageAt = Date()
     var authorizationPending = false
     var authorizationDeadline: Date?
+    var launchDeadline: Date?
     var connectionReady = false
     var connectedReported = false
     var playingReported = false

@@ -745,50 +745,26 @@ struct PickerRow: View {
                 .help(hidden ? "Unhide \(title)" : "Hide \(title)")
             }
 
-            if let accessory {
-                Button(action: action) {
-                    MarqueeText(
-                        text: title,
-                        font: FontRamp.body(.medium),
-                        color: Palette.ink,
-                        lineHeight: 18
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(maxWidth: .infinity, minHeight: deviceRowHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(hidden)
-                .onHover { hoveringRow = $0 }
-                .accessibilityLabel(title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityValue(hidden ? "Hidden" : "")
-
-                accessory
-
-                SelectionDot(selected: selected)
-            } else {
-                Button(action: action) {
-                    HStack(spacing: 12) {
-                        MarqueeText(
-                            text: title,
-                            font: FontRamp.body(.medium),
-                            color: Palette.ink,
-                            lineHeight: 18
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        SelectionDot(selected: selected)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: deviceRowHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(hidden)
-                .onHover { hoveringRow = $0 }
-                .accessibilityLabel(title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityValue(hidden ? "Hidden" : "")
+            Button(action: action) {
+                MarqueeText(
+                    text: title,
+                    font: FontRamp.body(.medium),
+                    color: Palette.ink,
+                    lineHeight: 18
+                )
+                .frame(maxWidth: .infinity, minHeight: deviceRowHeight, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(hidden)
+            .onHover { hoveringRow = $0 }
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityValue(hidden ? "Hidden" : "")
+
+            accessory
+
+            SelectionDot(selected: selected)
         }
         .padding(.horizontal, 12)
         .frame(height: deviceRowHeight)

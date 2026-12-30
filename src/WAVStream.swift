@@ -56,12 +56,19 @@ final class WAVStreamServer {
     private let sampleRate: Int
     private let channels: Int
     private let bitsPerSample: Int
+    private let localIP: String
+    private let allowedClient: String
+    private let maxClients = 4
 
     init(
+        localIP: String,
+        allowedClient: String,
         sampleRate: Int = StreamFormat.sampleRate,
         channels: Int = 2,
         bitsPerSample: Int = 16
     ) {
+        self.localIP = localIP
+        self.allowedClient = allowedClient
         self.sampleRate = sampleRate
         self.channels = channels
         self.bitsPerSample = bitsPerSample
@@ -76,8 +83,9 @@ final class WAVStreamServer {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         parameters.includePeerToPeer = false
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(localIP), port: .any)
 
-        let listener = try NWListener(using: parameters, on: .any)
+        let listener = try NWListener(using: parameters)
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard let self, !self.stopped else { return }
             switch state {
@@ -148,6 +156,11 @@ final class WAVStreamServer {
     }
 
     private func accept(_ connection: NWConnection) {
+        guard isAllowedPeer(connection), clients.count < maxClients else {
+            connection.cancel()
+            return
+        }
+
         let client = StreamClient(connection: connection)
         clients[ObjectIdentifier(client)] = client
 
@@ -243,6 +256,11 @@ final class WAVStreamServer {
                 self.close(client)
             }
         })
+    }
+
+    private func isAllowedPeer(_ connection: NWConnection) -> Bool {
+        guard case .hostPort(let host, _) = connection.endpoint else { return false }
+        return "\(host)" == allowedClient
     }
 
     private func close(_ client: StreamClient) {

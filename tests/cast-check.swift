@@ -7,6 +7,7 @@ struct CastCheck {
         checkFraming()
         checkWAVHeader()
         try checkWAVServer()
+        try checkPeerRefusal()
         print("cast checks passed")
     }
 
@@ -77,7 +78,7 @@ struct CastCheck {
     }
 
     private static func checkWAVServer() throws {
-        let server = WAVStreamServer()
+        let server = WAVStreamServer(localIP: "127.0.0.1", allowedClient: "127.0.0.1")
         let ready = DispatchSemaphore(value: 0)
         var port: UInt16 = 0
         server.onReady = { value in
@@ -146,6 +147,44 @@ struct CastCheck {
 
         server.stop()
         second.cancel()
+    }
+
+    private static func checkPeerRefusal() throws {
+        let server = WAVStreamServer(localIP: "127.0.0.1", allowedClient: "192.0.2.1")
+        let ready = DispatchSemaphore(value: 0)
+        var port: UInt16 = 0
+        server.onReady = { value in
+            port = value
+            ready.signal()
+        }
+        server.onError = { _ in
+            ready.signal()
+        }
+
+        try server.start()
+        expect(ready.wait(timeout: .now() + 3) == .success && port != 0, "wav server starts for refusal check")
+
+        guard let connection = connect(port: port) else {
+            expect(false, "refused client connects")
+            server.stop()
+            return
+        }
+        defer { connection.cancel() }
+
+        _ = sendAll(Data("GET /stream.wav HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".utf8), on: connection)
+        expect(connectionCloses(connection, timeout: 2), "wav server drops peers other than the speaker")
+        server.stop()
+    }
+
+    private static func connectionCloses(_ connection: NWConnection, timeout: TimeInterval) -> Bool {
+        let done = DispatchSemaphore(value: 0)
+        var closed = false
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { data, _, isComplete, error in
+            closed = error != nil || isComplete || (data?.isEmpty ?? true)
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + timeout) == .success else { return false }
+        return closed
     }
 
     private static func connect(port: UInt16) -> NWConnection? {
