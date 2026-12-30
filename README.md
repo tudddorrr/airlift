@@ -31,7 +31,7 @@ Airlift was designed in [Doop](https://doop.design). The designs are [available 
 
 ## Diagnostics
 
-Airlift appends streaming activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The logs currently do not rotate.
+Airlift appends streaming activity, commands and errors to `~/Library/Logs/Airlift/session.log`. The log rotates at 2 MB and keeps two old files.
 
 To record a device capture to a 16-bit PCM WAV instead of streaming it:
 
