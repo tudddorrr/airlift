@@ -28,3 +28,10 @@ func supportsAirPlay2(features: String?) -> Bool {
     let value = parseAirPlayFeatures(features)
     return ((value >> 38) & 1) == 1 || ((value >> 48) & 1) == 1
 }
+
+// cliairplay sends receivers with flags bit 0x200 to the RAOP-compat flow, which some receivers reject with 403.
+func requiresNativeAirPlay2(features: String?, flags: String?) -> Bool {
+    let pairingBits: UInt64 = (1 << 46) | (1 << 48)
+    return parseAirPlayFeatures(features) & pairingBits != 0
+        && parseAirPlayFeatures(flags) & 0x200 != 0
+}

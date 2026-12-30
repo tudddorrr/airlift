@@ -13,6 +13,7 @@ Airlift streams the picked source to the picked AirPlay 2 speaker through a bund
 
 - `cliairplay` does not discover speakers. Airlift resolves the picked Bonjour service to IPv4 and passes the numeric IP. A hostname alone can route differently because the engine fetches device info and can pick another route.
 - The engine runs AirPlay 2 with NTP timing and receives the speaker's TXT records. NTP avoids relying on PTP ports, and TXT records keep the engine's route matching in line with Apple's sender.
+- Receivers whose TXT sets the legacy pairing flag (bit 0x200) while advertising AirPlay 2 pairing get `--ap2-native`. The engine's default route sends them to the RAOP-compat flow, which some receivers reject with 403.
 - Capture starts after the engine reports connected, and PCM feeds stdin as soon as capture starts. At connect, Airlift sets the speaker volume. After the engine also reports audio buffered, Airlift schedules `ACTION=START` for a moment just ahead. The start instant is scheduled, not immediate. Failed connect attempts and retries never open the microphone.
 - HomePod adds fixed buffering and end-to-end latency. Do not describe the stream as lip-synced for video.
 
