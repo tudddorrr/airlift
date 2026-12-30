@@ -1,3 +1,5 @@
+// sources: src/HiddenDevices.swift
+
 import Foundation
 
 @main

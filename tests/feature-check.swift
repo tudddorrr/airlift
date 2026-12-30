@@ -1,3 +1,5 @@
+// sources: src/AirPlayFeatures.swift
+
 import Foundation
 
 @main

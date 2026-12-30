@@ -1,3 +1,6 @@
+// sources: src/Support.swift src/CastProtocol.swift src/WAVStream.swift
+// frameworks: Network
+
 import Foundation
 import Network
 

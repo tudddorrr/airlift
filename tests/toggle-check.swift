@@ -1,3 +1,5 @@
+// sources: src/Support.swift
+
 import Foundation
 
 @main
