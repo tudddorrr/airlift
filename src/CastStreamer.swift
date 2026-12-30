@@ -8,7 +8,7 @@ final class CastStreamer: StreamOutput {
     var onEvent: ((StreamerEvent) -> Void)?
 
     private let queue = DispatchQueue(label: "site.tscu.airlift.cast")
-    private let log = SessionLog()
+    private let log = SessionLog.shared
     private var run: CastRun?
 
     func start(ip: String, txt: String, speakerName: String, volume: Int, native: Bool) throws {
