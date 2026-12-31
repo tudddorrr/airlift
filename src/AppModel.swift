@@ -28,7 +28,7 @@ final class AppModel: ObservableObject {
         didSet {
             guard let id = selectedSpeakerID, id != oldValue,
                   let speaker = speakers.first(where: { $0.id == id }) else { return }
-            SelectionStore.saveSpeaker(SavedSpeaker(id: id, kind: speaker.kind))
+            SelectionStore.saveSpeaker(SavedSpeaker(id: id, kind: speaker.kind, name: speaker.name))
         }
     }
     @Published private(set) var hiddenSourceIDs: Set<String>
@@ -135,16 +135,21 @@ final class AppModel: ObservableObject {
         if let selected = selectedSpeaker, let match = row.speakers.first(where: { $0.id == selected.id }) {
             return match.kind
         }
-        return row.primary.kind
+        let remembered = SelectionStore.rememberedSpeakerKind(named: row.primary.name)
+        return preferredSpeaker(in: row, rememberedKind: remembered).kind
     }
 
     func selectSpeakerRow(_ row: SpeakerRow) {
-        let target = row.speakers.first { $0.id == selectedSpeakerID } ?? row.primary
+        let remembered = SelectionStore.rememberedSpeakerKind(named: row.primary.name)
+        let target = row.speakers.first { $0.id == selectedSpeakerID }
+            ?? preferredSpeaker(in: row, rememberedKind: remembered)
+        SelectionStore.rememberSpeakerKind(target.kind, named: target.name)
         selectSpeaker(target.id)
     }
 
     func selectSpeakerKind(_ kind: SpeakerKind, in row: SpeakerRow) {
         guard let target = row.speakers.first(where: { $0.kind == kind }) else { return }
+        SelectionStore.rememberSpeakerKind(target.kind, named: target.name)
         selectSpeaker(target.id)
     }
 
@@ -887,6 +892,9 @@ final class AppModel: ObservableObject {
                 return
             case .restored:
                 pendingSavedSpeaker = nil
+                if let match = selectable.first(where: { $0.id == pending.id && $0.kind == pending.kind }) {
+                    SelectionStore.saveSpeaker(SavedSpeaker(id: match.id, kind: match.kind, name: match.name))
+                }
                 return
             case .fallback(let id):
                 pendingSavedSpeaker = nil

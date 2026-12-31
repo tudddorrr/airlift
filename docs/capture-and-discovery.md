@@ -17,6 +17,7 @@ Airlift captures an Audio MIDI Setup input device, an output device or system au
 - The current Mac's own receiver stays hidden. Other Macs on the network stay listed as speakers.
 - Cast groups stay listed as one speaker.
 - When a speaker appears as both AirPlay and Cast, the list collapses it into one row with an AirPlay and Cast icon switch. Speakers sort by name, with AirPlay first for the same name. IP resolution starts when lifting starts and is never shown in the popover.
+- A paired row remembers the AirPlay or Cast protocol picked for it and keeps it across launches. Clicking the row picks the remembered protocol, and the switch highlights it before the row is selected. AirPlay is the default until one is picked.
 - The active speaker stays listed while lifting, even when discovery drops its advertisement. After stopping, the speaker list follows discovery only.
 
 ## Hidden devices
@@ -33,6 +34,7 @@ Airlift captures an Audio MIDI Setup input device, an output device or system au
 - Airlift saves the selected source id and the selected speaker id and AirPlay or Cast kind on every selection change, including while lifting.
 - A saved source is selected again on the next launch. When it is missing or hidden, Airlift selects the first available source, when one exists, and saves that pick instead.
 - A saved speaker is not listed until discovery finds it. When discovery settles without it, or when it is hidden, Airlift selects the first available speaker, when one exists, and saves that pick instead.
+- When discovery settles and the saved speaker's device is missing but the same speaker is discovered under its other protocol, Airlift selects that device instead of the first speaker.
 
 ## Permissions
 
