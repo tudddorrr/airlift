@@ -1,4 +1,4 @@
-// sources: src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift
+// sources: src/Support.swift src/AirPlayFeatures.swift src/SpeakerBrowser.swift src/MDNS.swift src/CastProbe.swift
 // frameworks: Network
 
 import Foundation
@@ -23,25 +23,8 @@ struct SpeakerCheck {
         let empty = speakerList(discovered: [], active: study, isLifting: true)
         expect(empty.map(\.id) == ["study"], "active speaker remains listed when mDNS drops")
 
-        let retained = speakerList(discovered: [], active: nil, isLifting: false, retained: study)
-        expect(retained.map(\.id) == ["study"], "retained speaker stays after stop")
-
-        let returned = speakerList(discovered: [study], active: nil, isLifting: false, retained: study)
-        expect(returned.map(\.id) == ["study"], "returned speaker is not duplicated")
-
-        let retainedAfterDrop = retentionAfterDiscovery(
-            selected: study,
-            currentRetained: nil,
-            discovered: [mac]
-        )
-        expect(retainedAfterDrop?.id == "study", "selected speaker stays retained when discovery drops it")
-
-        let clearedAfterReturn = retentionAfterDiscovery(
-            selected: study,
-            currentRetained: study,
-            discovered: [study, mac]
-        )
-        expect(clearedAfterReturn == nil, "retained speaker clears when discovery returns")
+        let stopped = speakerList(discovered: [], active: study, isLifting: false)
+        expect(stopped.isEmpty, "speaker is dropped after stop when discovery drops it")
 
         let cast = castSpeaker(from: ["id": "abc", "fn": "Kitchen", "md": "Chromecast Audio"], serviceName: "Chromecast-abc")
         expect(cast.id == "cast:abc", "cast id is namespaced")
@@ -82,6 +65,21 @@ struct SpeakerCheck {
         expect(isLocalNetworkDenied(.dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied))), "policy denied maps to local network denial")
         expect(!isLocalNetworkDenied(.dns(DNSServiceErrorType(kDNSServiceErr_DefunctConnection))), "other DNS errors do not map to local network denial")
         expect(!isLocalNetworkDenied(.posix(.EPERM)), "posix errors do not map to local network denial")
+
+        var localIDs: Set<String> = []
+        expect(isLocalSpeaker(id: "mine", names: ["MacBook Pro"], localServiceNames: ["macbook pro"], localDeviceIDs: &localIDs), "local service name filters the device")
+        expect(localIDs == ["mine"], "local device id is remembered")
+        expect(isLocalSpeaker(id: "mine", names: ["Other"], localServiceNames: [], localDeviceIDs: &localIDs), "remembered id stays filtered")
+        expect(!isLocalSpeaker(id: "other", names: ["Kitchen"], localServiceNames: ["macbook pro"], localDeviceIDs: &localIDs), "foreign device passes the filter")
+
+        let browseOnly = SpeakerDevice(id: "cast:1", name: "A", model: "", txt: [:], kind: .cast)
+        let probeOnly = SpeakerDevice(id: "cast:2", name: "B", model: "", txt: [:], kind: .cast, resolvedIP: "10.0.0.2")
+        let browseWithIP = SpeakerDevice(id: "cast:3", name: "C", model: "", txt: [:], kind: .cast, resolvedIP: "10.0.0.3")
+        let probeNoIP = SpeakerDevice(id: "cast:3", name: "C", model: "", txt: [:], kind: .cast)
+        let merged = mergedCastDevices(browse: [browseOnly, browseWithIP], probe: [probeOnly, probeNoIP])
+        expect(merged.count == 3, "probe merge keeps every device id")
+        expect(merged.first(where: { $0.id == "cast:3" })?.resolvedIP == "10.0.0.3", "merge keeps the browse entry that has an IP")
+        expect(merged.first(where: { $0.id == "cast:2" })?.resolvedIP == "10.0.0.2", "probe entry without a browse match joins the list")
 
         print("speaker checks passed")
     }

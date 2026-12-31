@@ -24,6 +24,8 @@
   <true/>
   <key>NSMicrophoneUsageDescription</key>
   <string>Airlift captures audio from your microphone or audio devices so it can record it or send it to a speaker.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Airlift captures system audio so it can record it or send it to a speaker.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Airlift finds AirPlay and Cast speakers on your local network.</string>
   <key>NSBonjourServices</key>

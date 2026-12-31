@@ -22,7 +22,6 @@ struct MenuShortcut {
     }
 }
 
-private let muteShortcut = MenuShortcut(key: "m", modifiers: [.command, .shift])
 private let showHiddenShortcut = MenuShortcut(key: "h", modifiers: [.command, .shift])
 private let quitShortcut = MenuShortcut(key: "q", modifiers: .command)
 
@@ -116,11 +115,6 @@ struct PopoverView: View {
 
     private var shortcutActions: some View {
         HStack(spacing: 0) {
-            MenuShortcutAction(shortcut: muteShortcut) {
-                let on = !model.muteSource
-                model.setMute(on)
-                showShortcutFeedback(on ? "Default output muted" : "Default output unmuted", shortcut: muteShortcut)
-            }
             MenuShortcutAction(shortcut: showHiddenShortcut) {
                 let on = !model.showHiddenDevices
                 model.setShowHiddenDevices(on)
@@ -179,10 +173,6 @@ struct PopoverView: View {
 
     private var settingsMenu: some View {
         VStack(spacing: 0) {
-            menuSwitchRow(title: "Mute default output", shortcut: muteShortcut, isOn: Binding(
-                get: { model.muteSource },
-                set: { model.setMute($0) }
-            ))
             menuSwitchRow(title: "Show hidden devices", shortcut: showHiddenShortcut, isOn: Binding(
                 get: { model.showHiddenDevices },
                 set: { model.setShowHiddenDevices($0) }
@@ -399,7 +389,7 @@ struct PopoverView: View {
                 primaryButton(title: "Reconnect", enabled: model.canStart) {
                     model.reconnect()
                 }
-            case .permissionDenied:
+            case .permissionDenied, .audioPermissionDenied:
                 EmptyView()
             case .failed(let message):
                 warningStrip(title: "Failed to stream audio", caption: message)
@@ -441,6 +431,13 @@ struct PopoverView: View {
                     description: "Microphone access lets Airlift capture audio",
                     buttonTitle: "Open Microphone Settings",
                     action: { model.openSystemSettings() }
+                )
+            }
+            if model.audioRecordingPermissionMissing {
+                permissionRow(
+                    description: "System audio access lets Airlift capture audio",
+                    buttonTitle: "Open System Audio Recording Settings",
+                    action: { model.openAudioRecordingSettings() }
                 )
             }
             if model.localNetworkBlocked {

@@ -127,6 +127,48 @@ struct CastFrameParser {
     }
 }
 
+enum CastReceiverVolume {
+    static func level(from status: [String: Any]) -> Int? {
+        guard let volume = status["volume"] as? [String: Any],
+              let level = (volume["level"] as? NSNumber)?.doubleValue else { return nil }
+        if (volume["muted"] as? Bool) == true {
+            return 0
+        }
+        return min(100, max(0, Int((level * 100).rounded())))
+    }
+}
+
+struct ReceiverVolumeUpdate: Equatable {
+    var ready: Bool
+    var reported: Int?
+    var volume: Int
+    var emit: Bool
+}
+
+func receiverVolumeUpdate(
+    incoming: Int,
+    current: Int,
+    reported: Int?,
+    ready: Bool,
+    adopt: Bool,
+    syncDeadline: Date?,
+    now: Date
+) -> ReceiverVolumeUpdate {
+    if !adopt, !ready {
+        if abs(incoming - current) <= 1 {
+            return ReceiverVolumeUpdate(ready: true, reported: incoming, volume: incoming, emit: false)
+        }
+        if let syncDeadline, now >= syncDeadline {
+            return ReceiverVolumeUpdate(ready: true, reported: incoming, volume: incoming, emit: true)
+        }
+        return ReceiverVolumeUpdate(ready: false, reported: reported, volume: current, emit: false)
+    }
+    guard reported != incoming else {
+        return ReceiverVolumeUpdate(ready: ready, reported: reported, volume: current, emit: false)
+    }
+    return ReceiverVolumeUpdate(ready: ready, reported: incoming, volume: incoming, emit: true)
+}
+
 enum CastJSON {
     static func encode(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object),

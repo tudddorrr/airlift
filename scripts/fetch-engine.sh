@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-VERSION=v0.5.30
+VERSION=v0.5.35
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="$ROOT/vendor"
 OUT="$OUT_DIR/cliairplay"

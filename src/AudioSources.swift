@@ -1,23 +1,54 @@
 import Foundation
 import CoreAudio
 
+enum SourceKind: Equatable {
+    case input
+    case systemTap
+    case deviceTap
+}
+
 struct SourceItem: Identifiable, Equatable {
     let id: String
     let name: String
     let deviceID: AudioObjectID
     let inputChannels: Int
     let transportType: UInt32
+    let kind: SourceKind
+
+    init(
+        id: String,
+        name: String,
+        deviceID: AudioObjectID,
+        inputChannels: Int,
+        transportType: UInt32,
+        kind: SourceKind = .input
+    ) {
+        self.id = id
+        self.name = name
+        self.deviceID = deviceID
+        self.inputChannels = inputChannels
+        self.transportType = transportType
+        self.kind = kind
+    }
+
+    var isTap: Bool {
+        kind != .input
+    }
+
+    var needsInputChannels: Bool {
+        !isTap && inputChannels == 0
+    }
 }
 
 enum SourceError: Error, LocalizedError {
-    case noDevices
+    case noInputDevice
     case deviceNotFound(String)
     case noAudioInput(String)
 
     var errorDescription: String? {
         switch self {
-        case .noDevices:
-            return "No audio devices found"
+        case .noInputDevice:
+            return "No audio input device found"
         case .deviceNotFound(let name):
             return "Audio device \(name) was not found"
         case .noAudioInput(let name):
@@ -27,7 +58,13 @@ enum SourceError: Error, LocalizedError {
 }
 
 enum AudioSourceCatalog {
-    private static func stringProperty(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+    static let tapAggregateUIDPrefix = "site.tscu.airlift.tap."
+
+    static func isInternalDevice(uid: String) -> Bool {
+        uid.hasPrefix(tapAggregateUIDPrefix)
+    }
+
+    static func stringProperty(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
         var address = AudioObjectPropertyAddress(
             mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -69,6 +106,18 @@ enum AudioSourceCatalog {
         return status == noErr ? value : 0
     }
 
+    static func defaultOutputDevice() -> AudioObjectID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device: AudioObjectID = 0
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        return status == noErr && device != 0 ? device : nil
+    }
+
     private static func deviceIDs() -> [AudioObjectID] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
@@ -85,23 +134,47 @@ enum AudioSourceCatalog {
         return status == noErr ? ids : []
     }
 
+    static let systemAudioSource = SourceItem(
+        id: "system-audio",
+        name: "System audio",
+        deviceID: 0,
+        inputChannels: 0,
+        transportType: 0,
+        kind: .systemTap
+    )
+
+    static func sourceKind(inputChannels: Int, outputChannels: Int, transportType: UInt32) -> SourceKind {
+        if inputChannels == 0,
+           outputChannels > 0,
+           transportType != kAudioDeviceTransportTypeAggregate {
+            return .deviceTap
+        }
+        return .input
+    }
+
     private static func allDevices() -> [SourceItem] {
         let devices = deviceIDs().compactMap { id -> SourceItem? in
             guard let name = stringProperty(id, kAudioObjectPropertyName), !name.isEmpty else { return nil }
             let uid = stringProperty(id, kAudioDevicePropertyDeviceUID) ?? "device-\(id)"
+            guard !isInternalDevice(uid: uid) else { return nil }
+            let inputs = channelCount(id, scope: kAudioObjectPropertyScopeInput)
+            let outputs = channelCount(id, scope: kAudioObjectPropertyScopeOutput)
+            let transport = uint32Property(id, kAudioDevicePropertyTransportType)
+            let kind = sourceKind(inputChannels: inputs, outputChannels: outputs, transportType: transport)
             return SourceItem(
                 id: uid,
                 name: name,
                 deviceID: id,
-                inputChannels: channelCount(id, scope: kAudioObjectPropertyScopeInput),
-                transportType: uint32Property(id, kAudioDevicePropertyTransportType)
+                inputChannels: inputs,
+                transportType: transport,
+                kind: kind
             )
         }
         return sortedByName(devices)
     }
 
     static func isShown(_ source: SourceItem) -> Bool {
-        source.inputChannels > 0 || source.transportType == kAudioDeviceTransportTypeAggregate
+        source.isTap || source.inputChannels > 0 || source.transportType == kAudioDeviceTransportTypeAggregate
     }
 
     static func sortedByName(_ sources: [SourceItem]) -> [SourceItem] {
@@ -115,26 +188,54 @@ enum AudioSourceCatalog {
     }
 
     static func currentSources() -> [SourceItem] {
-        allDevices().filter(isShown)
+        sortedByName(allDevices().filter(isShown) + [systemAudioSource])
+    }
+
+    static func outputDeviceID(uid: String) -> AudioObjectID? {
+        deviceIDs().first { id in
+            channelCount(id, scope: kAudioObjectPropertyScopeOutput) > 0
+                && stringProperty(id, kAudioDevicePropertyDeviceUID) == uid
+        }
+    }
+
+    static func defaultOutputUID() -> String? {
+        guard let device = defaultOutputDevice() else { return nil }
+        return stringProperty(device, kAudioDevicePropertyDeviceUID)
+    }
+
+    static func tappedOutputUID(for source: SourceItem, defaultOutputUID: String?) -> String? {
+        guard source.isTap else { return nil }
+        switch source.kind {
+        case .deviceTap:
+            return source.id
+        case .systemTap:
+            return defaultOutputUID
+        case .input:
+            return nil
+        }
+    }
+
+    static func matchSource(query: String?, in sources: [SourceItem]) -> Result<SourceItem, SourceError> {
+        let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            guard let input = sources.first(where: { !$0.isTap && $0.inputChannels > 0 }) else {
+                return .failure(.noInputDevice)
+            }
+            return .success(input)
+        }
+        guard let device = sources.first(where: { item in
+            item.name.caseInsensitiveCompare(trimmed) == .orderedSame
+                || item.id.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) else {
+            return .failure(.deviceNotFound(trimmed))
+        }
+        guard device.isTap || device.inputChannels > 0 else {
+            return .failure(.noAudioInput(device.name))
+        }
+        return .success(device)
     }
 
     static func resolveSource(query: String?) -> Result<SourceItem, SourceError> {
-        let sources = allDevices()
-        guard !sources.isEmpty else { return .failure(.noDevices) }
-
-        let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let match: SourceItem?
-        if trimmed.isEmpty {
-            match = sources.first(where: { $0.inputChannels > 0 }) ?? sources.first
-        } else {
-            match = sources.first { item in
-                item.name.caseInsensitiveCompare(trimmed) == .orderedSame
-                    || item.id.caseInsensitiveCompare(trimmed) == .orderedSame
-            }
-        }
-
-        guard let device = match else { return .failure(.deviceNotFound(trimmed)) }
-        guard device.inputChannels > 0 else { return .failure(.noAudioInput(device.name)) }
-        return .success(device)
+        matchSource(query: query, in: currentSources())
     }
 }
