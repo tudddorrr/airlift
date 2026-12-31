@@ -163,8 +163,15 @@ func makeSpeakerRows(_ speakers: [SpeakerDevice]) -> [SpeakerRow] {
     return rows
 }
 
-private func normalizedSpeakerName(_ name: String) -> String {
+func normalizedSpeakerName(_ name: String) -> String {
     name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+}
+
+func preferredSpeaker(in row: SpeakerRow, rememberedKind: SpeakerKind?) -> SpeakerDevice {
+    if let rememberedKind, let match = row.speakers.first(where: { $0.kind == rememberedKind }) {
+        return match
+    }
+    return row.primary
 }
 
 func speakerOrder(_ lhs: SpeakerDevice, _ rhs: SpeakerDevice) -> Bool {

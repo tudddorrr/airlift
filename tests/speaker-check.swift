@@ -44,6 +44,9 @@ struct SpeakerCheck {
         let pairedRows = makeSpeakerRows([lgCast, lgAirPlay])
         expect(pairedRows.count == 1, "same-name airplay and cast collapse into one row")
         expect(pairedRows[0].speakers.map(\.kind) == [.airPlay, .cast], "paired row orders airplay first")
+        expect(preferredSpeaker(in: pairedRows[0], rememberedKind: .cast).id == "cast:lg", "paired row picks the remembered cast protocol")
+        expect(preferredSpeaker(in: pairedRows[0], rememberedKind: .airPlay).id == "air:lg", "paired row picks the remembered airplay protocol")
+        expect(preferredSpeaker(in: pairedRows[0], rememberedKind: nil).id == "air:lg", "paired row picks airplay when no protocol is remembered")
 
         let airPlaySpeaker = SpeakerDevice(id: "air", name: "Zed", model: "", txt: [:], kind: .airPlay)
         let singleRows = makeSpeakerRows([airPlaySpeaker])
